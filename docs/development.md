@@ -42,6 +42,18 @@
 
 **Trends.** Resting heart rate and HRV are read from Health Connect each time and not stored. Health Connect gives an app only data from 30 days before the permission was granted, so the 90 days fill up over time.
 
+**Two maps.** `RideMap` shows the vector map (`VectorMap`, MapLibre with OpenFreeMap) or the classic one (`ClassicMap`, flutter_map with pictures from OpenStreetMap). The classic one is the way out if a phone has trouble with the new one, and it is what the widget tests use, because they have no map engine. `map_style.dart` prepares the downloaded style: German names, highlighted ways, brighter night colours and the app's own layers. Styles are stored for a week, so the way also shows without internet.
+
+**Java 21.** maplibre_gl asks for it but uses nothing newer than Java 17. `android/build.gradle.kts` compiles it for 17. Try to remove that part after an update of the package.
+
+**Sleep.** The band recognises sleep and its stages, and Google Health passes them on. The app's index from 0 to 100 has up to 50 points for the duration (none for 4 h, full for 7.5 h), 25 for deep and REM sleep (15 to 40 % of the sleep) and 25 for calm (70 to 92 % of the time in bed asleep). These limits are a rule of thumb. The page shows the points of each part.
+
+**Live HRV.** Some sensors send the times between heartbeats along with the heart rate. Then the app calculates the RMSSD of the last five minutes. Whether the Fitbit Air does is not tested yet.
+
+**Steps on a hike** come from the step counter of the phone. Samples the app measured itself are never replaced by a later read of Health Connect.
+
+**The bike belongs to the tour.** The kind of bike changes the power estimate a lot: 25 km/h on the flat take about 105 W on a road bike and 193 W on a mountain bike.
+
 **Places in between.** BRouter gets all points in one request. The app then finds where the route passes each place, so the navigation knows which ones are still ahead. After leaving the route, only those stay in the new one. A new place goes where it costs the smallest detour, and can be dragged elsewhere.
 
 **Public services.** Map tiles, search and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
@@ -68,6 +80,7 @@ What keeps it fast:
 - Planning, search and new routes need internet. A running navigation continues without it, but only map parts seen before are shown.
 - BRouter's public server refuses very long routes. 68 km worked in a test.
 - Portrait only.
+- In a browser, dialogs above the vector map get no clicks. The demo starts with the classic map for that reason.
 - Elevation comes from GPS, so the ascent of a tour is an estimate.
 - Health data is excluded from Android's cloud backup, so export all tours before changing phones. The app's own format then also holds the weight log. A single exported tour does not, because it is often given to others.
 

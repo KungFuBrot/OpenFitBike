@@ -48,8 +48,14 @@ android {
         }
     }
 
+    // Lint also looks at the libraries, and crashes on maplibre_gl without Java 21.
+    lint { checkReleaseBuilds = false }
+
     buildTypes {
         release {
+            // Every phone the app is made for has this processor type. The map alone would
+            // add 11 MB for each other one.
+            ndk { abiFilters += "arm64-v8a" }
             signingConfig = signingConfigs.getByName(if (keyFile.exists()) "release" else "debug")
         }
     }

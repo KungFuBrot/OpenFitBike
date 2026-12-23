@@ -355,25 +355,33 @@ class _HealthConnectCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
-                if (live.values.isEmpty)
-                  const Text('Noch keine Werte vorhanden.')
-                else
-                  StatGrid(columns: 2, [
-                    for (final kind in HealthKind.values)
-                      if (_value(live.values, kind) case final text?)
-                        Stat(
-                          kind.isAmount
-                              ? '${kind.label} heute'
-                              : kind == HealthKind.systolic
-                              ? 'Blutdruck'
-                              : kind.label,
-                          text,
-                          note: formatAge(
-                            DateTime.now().difference(live.values[kind]!.time),
-                          ),
-                          icon: _icon(kind),
+                StatGrid(columns: 2, [
+                  // Always shown: early in the morning there are none yet,
+                  // and a missing field would look forgotten.
+                  if (!live.values.containsKey(HealthKind.steps))
+                    Stat(
+                      '${HealthKind.steps.label} heute',
+                      '–',
+                      note: 'noch keine',
+                      icon: _icon(HealthKind.steps),
+                    ),
+                  for (final kind in HealthKind.values)
+                    if (_value(live.values, kind) case final text?)
+                      Stat(
+                        kind.isAmount
+                            ? '${kind.label} heute'
+                            : kind == HealthKind.systolic
+                            ? 'Blutdruck'
+                            : kind.label,
+                        text,
+                        note: formatAge(
+                          DateTime.now().difference(live.values[kind]!.time),
                         ),
-                  ]),
+                        icon: _icon(kind),
+                      ),
+                ]),
+                if (live.values.isEmpty)
+                  const Text('Mehr Werte sind noch nicht da.'),
                 if (live.moreToAllow)
                   TextButton(
                     onPressed: live.requestAccess,

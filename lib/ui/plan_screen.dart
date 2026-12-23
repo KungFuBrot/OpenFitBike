@@ -42,7 +42,7 @@ class _PlanScreenState extends State<PlanScreen> {
   bool _roundTrip = false;
   LatLng? _here;
   bool _preferPaths = true;
-  Sport _sport = Sport.cycling;
+  late Sport _sport = _services.settings.sport;
   bool _record = true;
   PlannedRoute? _route;
   bool _loading = false;
@@ -56,7 +56,6 @@ class _PlanScreenState extends State<PlanScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _services.settings.addListener(_onSport);
-      _onSport();
       final here = (await _services.location.current())?.position;
       if (here == null || !mounted) return;
       setState(() => _here = here);

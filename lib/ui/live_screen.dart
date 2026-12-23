@@ -12,6 +12,7 @@ import 'chart.dart';
 import 'format.dart';
 import 'sensor_sheet.dart';
 import 'stat_grid.dart';
+import 'visible_builder.dart';
 
 /// Current health data.
 class LiveScreen extends StatefulWidget {
@@ -23,20 +24,20 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> {
   late final _live = Services.of(context).live;
-  Timer? _clock;
+  final _clock = ValueNotifier(0);
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     // Keeps "12 seconds ago" up to date between two measurements.
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (TickerMode.valuesOf(context).enabled) setState(() {});
-    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _clock.value++);
   }
 
   @override
   void dispose() {
-    _clock?.cancel();
+    _timer?.cancel();
+    _clock.dispose();
     super.dispose();
   }
 
@@ -46,20 +47,25 @@ class _LiveScreenState extends State<LiveScreen> {
       title: const Text('Gesundheit live'),
       actions: const [SettingsButton()],
     ),
-    body: ListenableBuilder(
-      listenable: _live,
-      builder: (context, _) => RefreshIndicator(
-        onRefresh: _live.refresh,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _HeartRateCard(_live),
-            const SizedBox(height: 12),
-            _SensorCard(_live),
-            const SizedBox(height: 12),
-            _HealthConnectCard(_live),
-          ],
-        ),
+    body: RefreshIndicator(
+      onRefresh: _live.refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          VisibleBuilder(
+            // The heart rate itself comes every second and brings the time
+            // up to date. Without a sensor the clock does.
+            listenable: Listenable.merge([_live, _clock]),
+            builder: (_) => _HeartRateCard(_live),
+          ),
+          const SizedBox(height: 12),
+          VisibleBuilder(listenable: _live, builder: (_) => _SensorCard(_live)),
+          const SizedBox(height: 12),
+          VisibleBuilder(
+            listenable: Listenable.merge([_live, _clock]),
+            builder: (_) => _HealthConnectCard(_live),
+          ),
+        ],
       ),
     ),
   );
@@ -73,7 +79,7 @@ class _HeartRateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final heart = live.heartRate;
-    final history = live.heartHistory;
+    final history = live.heartChart;
     final age = heart == null ? null : DateTime.now().difference(heart.time);
     final isLive = age != null && age <= LiveController.live;
     return Card(
@@ -117,10 +123,7 @@ class _HeartRateCard extends StatelessWidget {
               LineChart(
                 label: 'Puls der letzten Stunde',
                 color: ChartColors.heartRate(context),
-                points: thinOut([
-                  for (final s in history)
-                    ChartPoint(s.time.millisecondsSinceEpoch / 1000, s.value),
-                ]),
+                points: history,
                 formatX: (x) => formatTime(
                   DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
                 ),

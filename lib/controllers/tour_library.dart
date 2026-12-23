@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/tour_files.dart';
 import '../data/tour_store.dart';
 import '../logic/stats.dart';
+import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services/health_source.dart';
 
@@ -48,7 +49,7 @@ class TourLibrary extends ChangeNotifier {
       }
       final end = times.reduce((a, b) => a.isAfter(b) ? a : b);
       await _store.saveTour(
-        summarize(tour.copyWith(end: end), data.track, data.health),
+        await summarizeAside(tour.copyWith(end: end), data.track, data.health),
       );
       kept++;
     }
@@ -68,7 +69,7 @@ class TourLibrary extends ChangeNotifier {
       if (await _health.access() != HealthAccess.granted) return null;
       final fresh = await _health.read(_tourKinds, data.tour.start, end);
       final health = refreshSamples(data.health, fresh);
-      final tour = summarize(data.tour, data.track, health);
+      final tour = await summarizeAside(data.tour, data.track, health);
       await _store.replaceHealth(id, health);
       await _store.saveTour(tour);
       await reload();
@@ -95,7 +96,9 @@ class TourLibrary extends ChangeNotifier {
     for (final tour in old) {
       final data = await _store.load(tour.id);
       if (data == null) continue;
-      await _store.saveTour(summarize(data.tour, data.track, data.health));
+      await _store.saveTour(
+        await summarizeAside(data.tour, data.track, data.health),
+      );
     }
     if (old.isNotEmpty) await reload();
   }
@@ -105,7 +108,11 @@ class TourLibrary extends ChangeNotifier {
     final data = await _store.load(id);
     if (data == null) return;
     await _store.saveTour(
-      summarize(data.tour.copyWith(sport: sport), data.track, data.health),
+      await summarizeAside(
+        data.tour.copyWith(sport: sport),
+        data.track,
+        data.health,
+      ),
     );
     await reload();
   }

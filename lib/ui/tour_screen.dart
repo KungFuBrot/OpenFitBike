@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../logic/effort.dart';
-import '../logic/geo.dart';
-import '../logic/stats.dart';
+import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services.dart';
 import 'settings_screen.dart';
@@ -27,23 +25,45 @@ class TourScreen extends StatefulWidget {
 
 class _TourScreenState extends State<TourScreen> {
   late final _library = Services.of(context).library;
+  late final _settings = Services.of(context).settings;
   TourData? _data;
+  TourView? _view;
   bool _missing = false;
   bool _reading = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _settings.addListener(_calculate);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_calculate);
+    super.dispose();
+  }
+
+  /// Prepares what the page shows. Also after a change of the body data.
+  Future<void> _calculate() async {
+    final data = _data;
+    if (data == null) return;
+    final view = await calculateTourView(
+      data,
+      _settings.bodyAt(data.tour.start),
+    );
+    // Newer data may have come in the meantime.
+    if (mounted && identical(data, _data)) setState(() => _view = view);
   }
 
   Future<void> _load() async {
     final data = await _library.load(widget.id);
     if (!mounted) return;
-    setState(() {
-      _data = data;
-      _missing = data == null;
-    });
+    _data = data;
+    if (data == null) return setState(() => _missing = true);
+    await _calculate();
   }
 
   Future<void> _refreshHealth() async {
@@ -51,10 +71,12 @@ class _TourScreenState extends State<TourScreen> {
     final before = _data?.health.length ?? 0;
     final data = await _library.refreshHealth(widget.id);
     if (!mounted) return;
-    setState(() {
-      _reading = false;
-      _data = data ?? _data;
-    });
+    setState(() => _reading = false);
+    if (data != null) {
+      _data = data;
+      await _calculate();
+      if (!mounted) return;
+    }
     showProblem(
       context,
       data == null
@@ -106,8 +128,8 @@ class _TourScreenState extends State<TourScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = _data;
-    if (data == null) {
+    final view = _view;
+    if (view == null) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
@@ -117,7 +139,7 @@ class _TourScreenState extends State<TourScreen> {
         ),
       );
     }
-    final tour = data.tour;
+    final tour = view.tour;
     return Scaffold(
       appBar: AppBar(
         title: Text(tour.name),
@@ -145,70 +167,55 @@ class _TourScreenState extends State<TourScreen> {
           ),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: Services.of(context).settings,
-        builder: (context, _) => ListView(
-          children: [
-            if (data.track.length > 1)
-              SizedBox(
-                height: 260,
-                child: RideMap(
-                  track: [for (final p in data.track) p.position],
-                  start: data.track.first.position,
-                  destination: data.track.last.position,
-                  fit: [for (final p in data.track) p.position],
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
-                  ),
-                  const SizedBox(height: 8),
-                  StatGrid(_stats(data)),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: _reading ? null : _refreshHealth,
-                    icon: const Icon(Icons.sync),
-                    label: Text(
-                      _reading
-                          ? 'Wird gelesen …'
-                          : 'Gesundheitsdaten nachladen',
-                    ),
-                  ),
-                  if (Services.of(context).settings.weight == null)
-                    TextButton(
-                      onPressed: () => openSettings(context),
-                      child: const Text(
-                        'Gewicht eintragen für Kalorien und Leistung',
-                      ),
-                    ),
-                  ..._charts(context, data),
-                ],
+      body: ListView(
+        children: [
+          if (view.line.length > 1)
+            SizedBox(
+              height: 260,
+              child: RideMap(
+                track: view.line,
+                start: view.line.first,
+                destination: view.line.last,
+                fit: view.line,
               ),
             ),
-          ],
-        ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                ),
+                const SizedBox(height: 8),
+                StatGrid(_stats(view)),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _reading ? null : _refreshHealth,
+                  icon: const Icon(Icons.sync),
+                  label: Text(
+                    _reading ? 'Wird gelesen …' : 'Gesundheitsdaten nachladen',
+                  ),
+                ),
+                if (_settings.weight == null)
+                  TextButton(
+                    onPressed: () => openSettings(context),
+                    child: const Text(
+                      'Gewicht eintragen für Kalorien und Leistung',
+                    ),
+                  ),
+                ..._charts(context, view),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  List<Stat> _stats(TourData data) {
-    final tour = data.tour;
-    final end = tour.end ?? tour.start;
-    final oxygen = data.health
-        .where((s) => s.kind == HealthKind.oxygen)
-        .toList();
-    final steps = amountWithin(data.health, HealthKind.steps, tour.start, end);
-    final settings = Services.of(context).settings;
-    final energy = settings.energyOf(tour);
-    final power = tour.sport == Sport.cycling
-        ? meanPower(estimatePower(data.track, settings.bodyAt(tour.start)))
-        : null;
-    final stats = TrackStats.of(data.track, tour.sport);
+  List<Stat> _stats(TourView view) {
+    final tour = view.tour;
+    final energy = _settings.energyOf(tour);
     return [
       Stat('Strecke', formatDistance(tour.distance)),
       Stat('Zeit', formatDuration(tour.duration)),
@@ -216,10 +223,10 @@ class _TourScreenState extends State<TourScreen> {
       Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
       if (tour.maxSpeed case final v? when v > 0)
         Stat('Max. Tempo', formatSpeed(v)),
-      if (power != null) Stat('Ø Leistung', formatPower(power)),
+      if (view.averagePower case final p?) Stat('Ø Leistung', formatPower(p)),
       Stat('Anstieg', '${tour.ascent.round()} m'),
-      if (stats.highest case final top?) ...[
-        Stat('Abstieg', '${stats.descent.round()} m'),
+      if (view.highest case final top?) ...[
+        Stat('Abstieg', '${view.descent.round()} m'),
         Stat('Höchster Punkt', '${top.round()} m'),
       ],
       if (energy != null) Stat('Energie', formatEnergy(energy)),
@@ -227,50 +234,12 @@ class _TourScreenState extends State<TourScreen> {
         Stat('Ø Puls', '${h.round()} bpm'),
       if (tour.maxHeartRate case final h?)
         Stat('Max. Puls', '${h.round()} bpm'),
-      if (steps != null) Stat('Schritte', formatNumber(steps)),
-      if (oxygen.isNotEmpty)
-        Stat('Sauerstoff', '${formatNumber(oxygen.last.value)} %'),
+      if (view.steps case final n?) Stat('Schritte', formatNumber(n)),
+      if (view.oxygen case final o?) Stat('Sauerstoff', '${formatNumber(o)} %'),
     ];
   }
 
-  List<Widget> _charts(BuildContext context, TourData data) {
-    final start = data.tour.start;
-    double seconds(DateTime t) => t.difference(start).inMilliseconds / 1000;
-    final heart = [
-      for (final s in mergeHeartRate(data.health))
-        ChartPoint(seconds(s.time), s.value),
-    ];
-    final speed = <ChartPoint>[];
-    for (var i = 1; i < data.track.length; i++) {
-      final a = data.track[i - 1];
-      final b = data.track[i];
-      final dt = b.time.difference(a.time).inMilliseconds / 1000;
-      if (dt <= 0) continue;
-      final value = b.speed ?? distanceBetween(a.position, b.position) / dt;
-      if (value < 35) speed.add(ChartPoint(seconds(b.time), value * 3.6));
-    }
-    // Height over the way, not over time: a rest is no plateau.
-    final elevation = <ChartPoint>[];
-    final way = TrackStats(data.tour.sport);
-    for (final p in data.track) {
-      final before = way.distance;
-      way.add(p);
-      if (p.elevation case final e?
-          when elevation.isEmpty || way.distance > before) {
-        elevation.add(ChartPoint(way.distance, e));
-      }
-    }
-    final settings = Services.of(context).settings;
-    final power = data.tour.sport == Sport.cycling
-        ? [
-            for (final p in estimatePower(
-              data.track,
-              settings.bodyAt(start),
-              stretch: const Duration(minutes: 1),
-            ))
-              ChartPoint(seconds(p.time), p.watts),
-          ]
-        : const <ChartPoint>[];
+  List<Widget> _charts(BuildContext context, TourView view) {
     Widget chart(
       String title,
       List<ChartPoint> points,
@@ -287,7 +256,7 @@ class _TourScreenState extends State<TourScreen> {
           const SizedBox(height: 8),
           LineChart(
             label: title,
-            points: thinOut(points),
+            points: points,
             color: color,
             formatX: formatX,
             maxGap: maxGap,
@@ -298,28 +267,28 @@ class _TourScreenState extends State<TourScreen> {
     );
 
     return [
-      if (heart.length > 1)
-        chart('Puls (bpm)', heart, ChartColors.heartRate(context), 'bpm'),
-      if (heart.length > 1)
+      if (view.heart.length > 1) ...[
+        chart('Puls (bpm)', view.heart, ChartColors.heartRate(context), 'bpm'),
         Padding(
           padding: const EdgeInsets.only(top: 16),
-          child: ZoneBars(data.tour.heartSeconds ?? const {}),
+          child: ZoneBars(view.tour.heartSeconds ?? const {}),
         ),
-      if (speed.length > 1)
-        chart('Tempo (km/h)', speed, ChartColors.speed(context), 'km/h'),
-      if (elevation.length > 1)
+      ],
+      if (view.speed.length > 1)
+        chart('Tempo (km/h)', view.speed, ChartColors.speed(context), 'km/h'),
+      if (view.elevation.length > 1)
         chart(
           'Höhenprofil (m)',
-          elevation,
+          view.elevation,
           ChartColors.elevation(context),
           'm',
           formatX: formatDistance,
           maxGap: double.infinity,
         ),
-      if (power.length > 1)
+      if (view.power.length > 1)
         chart(
           'Leistung, grob geschätzt (W)',
-          power,
+          view.power,
           ChartColors.power(context),
           'W',
           maxGap: 150,

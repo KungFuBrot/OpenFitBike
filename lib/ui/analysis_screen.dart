@@ -10,6 +10,7 @@ import 'chart.dart';
 import 'format.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
+import 'visible_builder.dart';
 import 'zone_bars.dart';
 
 enum _Metric {
@@ -58,13 +59,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       title: const Text('Auswertung'),
       actions: const [SettingsButton()],
     ),
-    body: ListenableBuilder(
+    body: VisibleBuilder(
       listenable: Listenable.merge([
         _services.library,
         _services.trends,
         _services.settings,
       ]),
-      builder: (context, _) => RefreshIndicator(
+      builder: (context) => RefreshIndicator(
         onRefresh: () => _services.trends.load(force: true),
         child: ListView(
           padding: const EdgeInsets.all(16),

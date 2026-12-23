@@ -47,14 +47,6 @@ class RideMap extends StatelessWidget {
 
   static const _germany = LatLng(51.2, 10.4);
 
-  Polyline _line(List<LatLng> points, Color color) => Polyline(
-    points: points,
-    color: color,
-    strokeWidth: 5,
-    borderColor: Colors.white,
-    borderStrokeWidth: 2,
-  );
-
   Marker _pin(LatLng point, IconData icon, Color color) => Marker(
     point: point,
     width: 40,
@@ -113,10 +105,8 @@ class RideMap extends StatelessWidget {
       ),
       children: [
         if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
-        if (route.length > 1)
-          PolylineLayer(polylines: [_line(route, routeColor)]),
-        if (track.length > 1)
-          PolylineLayer(polylines: [_line(track, trackColor)]),
+        if (route.length > 1) _Line(route, routeColor),
+        if (track.length > 1) _Line(track, trackColor),
         MarkerLayer(
           markers: [
             if (start case final p?)
@@ -144,6 +134,42 @@ class RideMap extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A line on the map. Keeps its layer while the points stay the same, because
+/// flutter_map calculates a new layer from scratch.
+class _Line extends StatefulWidget {
+  const _Line(this.points, this.color);
+  final List<LatLng> points;
+  final Color color;
+
+  @override
+  State<_Line> createState() => _LineState();
+}
+
+class _LineState extends State<_Line> {
+  Widget? _layer;
+
+  @override
+  void didUpdateWidget(_Line old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.points, widget.points) || old.color != widget.color) {
+      _layer = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _layer ??= PolylineLayer(
+    polylines: [
+      Polyline(
+        points: widget.points,
+        color: widget.color,
+        strokeWidth: 5,
+        borderColor: Colors.white,
+        borderStrokeWidth: 2,
+      ),
+    ],
+  );
 }
 
 /// The number of a place in between, on the map and in the list.

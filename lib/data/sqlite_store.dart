@@ -100,43 +100,56 @@ class SqliteStore implements TourStore {
   Future<TourData?> load(String id) async {
     final rows = await _db.query('tours', where: 'id = ?', whereArgs: [id]);
     if (rows.isEmpty) return null;
-    final track = await _db.query(
-      'track_points',
-      where: 'tour_id = ?',
-      whereArgs: [id],
-      orderBy: 'time_ms',
-    );
-    final health = await _db.query(
-      'health_samples',
-      where: 'tour_id = ?',
-      whereArgs: [id],
-      orderBy: 'time_ms',
-    );
     return TourData(
       _tour(rows.single),
-      [
-        for (final r in track)
-          TrackPoint(
-            time: _time(r['time_ms'])!,
-            lat: r['lat'] as double,
-            lon: r['lon'] as double,
-            elevation: r['elevation'] as double?,
-            speed: r['speed'] as double?,
-            accuracy: r['accuracy'] as double?,
-          ),
-      ],
-      [
-        for (final r in health)
-          if (HealthKind.parse(r['kind'] as String) case final kind?)
-            HealthSample(
-              kind: kind,
-              time: _time(r['time_ms'])!,
-              end: _time(r['end_ms']),
-              value: r['value'] as double,
-              source: r['source'] as String,
-            ),
-      ],
+      await _all(
+        'track_points',
+        id,
+        (r) => TrackPoint(
+          time: _time(r['time_ms'])!,
+          lat: r['lat'] as double,
+          lon: r['lon'] as double,
+          elevation: r['elevation'] as double?,
+          speed: r['speed'] as double?,
+          accuracy: r['accuracy'] as double?,
+        ),
+      ),
+      await _all('health_samples', id, (r) {
+        final kind = HealthKind.parse(r['kind'] as String);
+        return kind == null
+            ? null
+            : HealthSample(
+                kind: kind,
+                time: _time(r['time_ms'])!,
+                end: _time(r['end_ms']),
+                value: r['value'] as double,
+                source: r['source'] as String,
+              );
+      }),
     );
+  }
+
+  /// All rows of a tour by time. Read in parts, so that a long tour does not
+  /// stop the app for a moment.
+  Future<List<T>> _all<T extends Object>(
+    String table,
+    String id,
+    T? Function(Map<String, Object?> row) read,
+  ) async {
+    const size = 2000;
+    final result = <T>[];
+    for (var offset = 0; ; offset += size) {
+      final rows = await _db.query(
+        table,
+        where: 'tour_id = ?',
+        whereArgs: [id],
+        orderBy: 'time_ms, rowid',
+        limit: size,
+        offset: offset,
+      );
+      result.addAll(rows.map(read).nonNulls);
+      if (rows.length < size) return result;
+    }
   }
 
   @override

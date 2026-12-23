@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../logic/chart_data.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import '../services/health_source.dart';
@@ -54,9 +55,26 @@ class LiveController extends ChangeNotifier {
   SensorState get sensorState => _sensor.state;
   String? get sensorName => _sensor.name;
 
-  /// Heart rate of the last hour from all sources.
-  List<HealthSample> get heartHistory =>
-      mergeHeartRate([..._storedHistory, ..._sensorHistory]);
+  List<ChartPoint> _chart = const [];
+  DateTime? _chartTime;
+
+  /// Heart rate of the last hour from all sources, over seconds since 1970.
+  /// Calculated anew every few seconds, because the sensor sends every second
+  /// and nobody sees the difference.
+  List<ChartPoint> get heartChart {
+    final now = DateTime.now();
+    final last = _chartTime;
+    if (last == null ||
+        _chart.length < 60 ||
+        now.difference(last) >= const Duration(seconds: 5)) {
+      _chartTime = now;
+      _chart = thinOut([
+        for (final s in mergeHeartRate([..._storedHistory, ..._sensorHistory]))
+          ChartPoint(s.time.millisecondsSinceEpoch / 1000, s.value),
+      ]);
+    }
+    return _chart;
+  }
 
   /// The newest heart rate of all sources.
   HealthSample? get heartRate {
@@ -127,6 +145,7 @@ class LiveController extends ChangeNotifier {
       _pausedUntil = now.add(_pauseAfterError);
     } finally {
       _reading = false;
+      _chartTime = null;
       _trim();
       notifyListeners();
     }
@@ -170,7 +189,10 @@ class LiveController extends ChangeNotifier {
 
   void _trim() {
     final oldest = DateTime.now().subtract(_history);
-    _sensorHistory.removeWhere((s) => s.time.isBefore(oldest));
+    final old = _sensorHistory.indexWhere((s) => !s.time.isBefore(oldest));
+    if (old != 0) {
+      _sensorHistory.removeRange(0, old < 0 ? _sensorHistory.length : old);
+    }
   }
 
   @override

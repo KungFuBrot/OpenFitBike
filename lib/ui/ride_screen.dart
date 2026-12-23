@@ -12,10 +12,10 @@ import '../services.dart';
 import 'format.dart';
 import 'navigation_screen.dart';
 import 'ride_map.dart';
-import 'screen_on.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_screen.dart';
+import 'visible_builder.dart';
 
 void showProblem(BuildContext context, String text) =>
     ScaffoldMessenger.of(context)
@@ -108,15 +108,19 @@ class _RideScreenState extends State<RideScreen> {
   bool _follow = true;
   bool _wasActive = false;
   LatLng? _here;
-  Timer? _clock;
+  Timer? _timer;
+  final _clock = ValueNotifier(0);
 
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_recorder.active && TickerMode.valuesOf(context).enabled) {
-        setState(() {});
-      }
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      // Every position brings the numbers up to date. The clock only steps in
+      // while there are none.
+      final last = _recorder.lastPoint?.time;
+      final waiting =
+          last == null || DateTime.now().difference(last).inSeconds >= 2;
+      if (_recorder.active && waiting) _clock.value++;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _recorder.addListener(_onRecorder);
@@ -126,7 +130,8 @@ class _RideScreenState extends State<RideScreen> {
 
   @override
   void dispose() {
-    _clock?.cancel();
+    _timer?.cancel();
+    _clock.dispose();
     _recorder.removeListener(_onRecorder);
     _map.dispose();
     super.dispose();
@@ -135,8 +140,6 @@ class _RideScreenState extends State<RideScreen> {
   void _onRecorder() {
     if (_recorder.active != _wasActive) {
       _wasActive = _recorder.active;
-      // The display stays on while a tour is running.
-      keepScreenOn(_wasActive);
       if (_wasActive) _follow = true;
     }
     final point = _recorder.lastPoint;
@@ -165,112 +168,115 @@ class _RideScreenState extends State<RideScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Unterwegs')),
-    body: ListenableBuilder(
-      listenable: Listenable.merge([
-        _recorder,
-        _services.live,
-        _services.navigation,
-        _services.settings,
-      ]),
-      builder: (context, _) {
-        final tour = _recorder.tour;
-        return Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  RideMap(
-                    controller: _map,
-                    track: [for (final p in _recorder.track) p.position],
-                    route: _services.navigation.route?.points ?? const [],
-                    position: _here,
-                    onReady: () {
-                      _mapReady = true;
-                      if (_here case final here?) _moveTo(here);
-                    },
-                    onMoved: () => _follow = false,
-                  ),
-                  if (_gpsProblem case final problem?)
-                    Positioned(
-                      left: 12,
-                      top: 12,
-                      child: Chip(
-                        avatar: const Icon(Icons.gps_not_fixed, size: 18),
-                        label: Text(problem),
-                      ),
-                    ),
-                  Positioned(
-                    right: 12,
-                    bottom: 36,
-                    child: FloatingActionButton.small(
-                      heroTag: null,
-                      tooltip: 'Zu meiner Position',
-                      onPressed: () {
-                        _follow = true;
-                        _here == null || !_recorder.active
-                            ? _locate()
-                            : _moveTo(_here!);
-                      },
-                      child: const Icon(Icons.my_location),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  if (tour != null)
-                    _stats(tour)
-                  else ...[
-                    SportPicker(
-                      sport: _services.settings.sport,
-                      onChanged: _services.settings.chooseSport,
-                    ),
-                    const SizedBox(height: 12),
-                    _hint(context),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(56),
-                          ),
-                          onPressed: _recorder.busy
-                              ? null
-                              : tour == null
-                              ? _start
-                              : () => confirmStop(context),
-                          icon: Icon(
-                            tour == null ? Icons.play_arrow : Icons.stop,
-                          ),
-                          label: Text(tour == null ? 'Start' : 'Stopp'),
-                        ),
-                      ),
-                      if (_services.navigation.active) ...[
-                        const SizedBox(width: 12),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 56),
-                          ),
-                          onPressed: () => openNavigation(context),
-                          icon: const Icon(Icons.navigation),
-                          label: const Text('Navigation'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+    body: Column(
+      children: [
+        Expanded(
+          child: VisibleBuilder(
+            listenable: Listenable.merge([_recorder, _services.navigation]),
+            builder: _buildMap,
+          ),
+        ),
+        VisibleBuilder(
+          listenable: Listenable.merge([
+            _recorder,
+            _services.navigation,
+            _services.settings,
+            _clock,
+          ]),
+          builder: _buildPanel,
+        ),
+      ],
     ),
   );
+
+  Widget _buildMap(BuildContext context) => Stack(
+    children: [
+      RideMap(
+        controller: _map,
+        track: _recorder.line,
+        route: _services.navigation.route?.points ?? const [],
+        position: _here,
+        onReady: () {
+          _mapReady = true;
+          if (_here case final here?) _moveTo(here);
+        },
+        onMoved: () => _follow = false,
+      ),
+      if (_gpsProblem case final problem?)
+        Positioned(
+          left: 12,
+          top: 12,
+          child: Chip(
+            avatar: const Icon(Icons.gps_not_fixed, size: 18),
+            label: Text(problem),
+          ),
+        ),
+      Positioned(
+        right: 12,
+        bottom: 36,
+        child: FloatingActionButton.small(
+          heroTag: null,
+          tooltip: 'Zu meiner Position',
+          onPressed: () {
+            _follow = true;
+            _here == null || !_recorder.active ? _locate() : _moveTo(_here!);
+          },
+          child: const Icon(Icons.my_location),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildPanel(BuildContext context) {
+    final tour = _recorder.tour;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          if (tour != null)
+            _stats(tour)
+          else ...[
+            SportPicker(
+              sport: _services.settings.sport,
+              onChanged: _services.settings.chooseSport,
+            ),
+            const SizedBox(height: 12),
+            _hint(context),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                  ),
+                  onPressed: _recorder.busy
+                      ? null
+                      : tour == null
+                      ? _start
+                      : () => confirmStop(context),
+                  icon: Icon(tour == null ? Icons.play_arrow : Icons.stop),
+                  label: Text(tour == null ? 'Start' : 'Stopp'),
+                ),
+              ),
+              if (_services.navigation.active) ...[
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 56),
+                  ),
+                  onPressed: () => openNavigation(context),
+                  icon: const Icon(Icons.navigation),
+                  label: const Text('Navigation'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Shown on the map while the position is missing or too inexact to measure.
   String? get _gpsProblem {

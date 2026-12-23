@@ -8,6 +8,7 @@ import 'format.dart';
 import 'ride_screen.dart';
 import 'sport_picker.dart';
 import 'tour_screen.dart';
+import 'visible_builder.dart';
 
 /// All saved tours, with import and export.
 class ToursScreen extends StatelessWidget {
@@ -54,9 +55,9 @@ class ToursScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = Services.of(context).library;
-    return ListenableBuilder(
+    return VisibleBuilder(
       listenable: library,
-      builder: (context, _) => Scaffold(
+      builder: (context) => Scaffold(
         appBar: AppBar(
           title: const Text('Touren'),
           actions: [

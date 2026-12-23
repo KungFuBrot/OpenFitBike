@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../data/tour_store.dart';
+import '../logic/geo.dart';
 import '../logic/stats.dart';
+import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/location_source.dart';
@@ -26,6 +29,12 @@ class Recorder extends ChangeNotifier {
   TrackStats stats = TrackStats();
   final track = <TrackPoint>[];
   TrackPoint? lastPoint;
+
+  /// The way so far for the map. Finished parts are simplified, so that hours
+  /// of riding do not slow the map down.
+  List<LatLng> line = const [];
+  final _finishedLine = <LatLng>[];
+  var _openLine = <LatLng>[];
 
   /// Milliseconds at each heart rate, for the calories during the tour.
   final _heartMillis = <int, int>{};
@@ -59,6 +68,9 @@ class Recorder extends ChangeNotifier {
       await _store.saveTour(tour);
       stats = TrackStats(sport);
       track.clear();
+      line = const [];
+      _finishedLine.clear();
+      _openLine = [];
       _heartMillis.clear();
       _lastHeart = null;
       lastPoint = null;
@@ -116,7 +128,20 @@ class Recorder extends ChangeNotifier {
     track.add(p);
     _unsavedTrack.add(p);
     stats.add(p);
+    if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) _addToLine(p.position);
     notifyListeners();
+  }
+
+  void _addToLine(LatLng position) {
+    if (_openLine.isNotEmpty && distanceBetween(_openLine.last, position) < 3) {
+      return;
+    }
+    _openLine.add(position);
+    if (_openLine.length > 200) {
+      _finishedLine.addAll(simplify(_openLine, 2)..removeLast());
+      _openLine = [position];
+    }
+    line = [..._finishedLine, ..._openLine];
   }
 
   Future<void> _save() => _saving = _saving.then((_) async {
@@ -153,7 +178,7 @@ class Recorder extends ChangeNotifier {
       await _endSensors();
       await _save();
       final data = await _store.load(tour.id);
-      final finished = summarize(
+      final finished = await summarizeAside(
         tour.copyWith(end: DateTime.now()),
         data?.track ?? const [],
         data?.health ?? const [],

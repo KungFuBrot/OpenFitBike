@@ -9,7 +9,6 @@ import '../services.dart';
 import 'format.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
-import 'screen_on.dart';
 import 'stat_grid.dart';
 
 Future<void> openNavigation(BuildContext context) => Navigator.of(context)
@@ -50,7 +49,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
   @override
   void initState() {
     super.initState();
-    keepScreenOn(true);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _navigation.addListener(_onProgress),
     );
@@ -59,8 +57,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
   @override
   void dispose() {
     _navigation.removeListener(_onProgress);
-    // The ride screen keeps the display on while a tour is recorded.
-    if (!_services.recorder.active) keepScreenOn(false);
     _map.dispose();
     super.dispose();
   }
@@ -105,11 +101,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      _navigation,
-      _services.live,
-      _services.recorder,
-    ]),
+    // Positions come every second and bring the heart rate along.
+    listenable: Listenable.merge([_navigation, _services.recorder]),
     builder: (context, _) {
       final route = _navigation.route;
       final progress = _navigation.progress;

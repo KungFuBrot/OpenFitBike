@@ -2,13 +2,9 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-class ChartPoint {
-  const ChartPoint(this.x, this.y);
+import '../logic/chart_data.dart';
 
-  /// Seconds since the start of the chart.
-  final double x;
-  final double y;
-}
+export '../logic/chart_data.dart';
 
 /// Colours per measure, for light and dark surfaces.
 abstract final class ChartColors {
@@ -86,19 +82,21 @@ class _LineChartState extends State<LineChart> {
         child: MouseRegion(
           onHover: (e) => touch(e.localPosition),
           onExit: (_) => release(),
-          child: CustomPaint(
-            size: Size(double.infinity, widget.height),
-            painter: _LinePainter(
-              points: points,
-              color: widget.color,
-              surface: scheme.surface,
-              grid: scheme.outlineVariant,
-              ink: scheme.onSurface,
-              faintInk: scheme.onSurfaceVariant,
-              formatX: widget.formatX,
-              formatY: widget.formatY,
-              maxGap: widget.maxGap,
-              touchX: _touchX,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: Size(double.infinity, widget.height),
+              painter: _LinePainter(
+                points: points,
+                color: widget.color,
+                surface: scheme.surface,
+                grid: scheme.outlineVariant,
+                ink: scheme.onSurface,
+                faintInk: scheme.onSurfaceVariant,
+                formatX: widget.formatX,
+                formatY: widget.formatY,
+                maxGap: widget.maxGap,
+                touchX: _touchX,
+              ),
             ),
           ),
         ),
@@ -241,19 +239,4 @@ class _LinePainter extends CustomPainter {
   @override
   bool shouldRepaint(_LinePainter old) =>
       old.points != points || old.touchX != touchX || old.color != color;
-}
-
-/// Averages neighbouring points until at most [limit] are left.
-List<ChartPoint> thinOut(List<ChartPoint> points, {int limit = 300}) {
-  if (points.length <= limit) return points;
-  final size = (points.length / limit).ceil();
-  return [
-    for (var i = 0; i < points.length; i += size)
-      () {
-        final part = points.sublist(i, min(i + size, points.length));
-        double mean(double Function(ChartPoint) of) =>
-            part.map(of).reduce((a, b) => a + b) / part.length;
-        return ChartPoint(mean((p) => p.x), mean((p) => p.y));
-      }(),
-  ];
 }

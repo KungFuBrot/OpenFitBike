@@ -50,3 +50,33 @@ double bearingBetween(LatLng a, LatLng b) {
   final y = ay + t * dy;
   return (distance: sqrt(x * x + y * y), fraction: t);
 }
+
+/// Leaves out points that lie at most [tolerance] metres beside the line
+/// between their neighbours (Douglas-Peucker).
+List<LatLng> simplify(List<LatLng> points, double tolerance) {
+  if (points.length < 3) return points;
+  final keep = List.filled(points.length, false);
+  keep[0] = keep[points.length - 1] = true;
+  final open = [(0, points.length - 1)];
+  while (open.isNotEmpty) {
+    final (from, to) = open.removeLast();
+    var farthest = 0.0;
+    var index = -1;
+    for (var i = from + 1; i < to; i++) {
+      final d = projectOnSegment(points[i], points[from], points[to]).distance;
+      if (d > farthest) {
+        farthest = d;
+        index = i;
+      }
+    }
+    if (farthest <= tolerance) continue;
+    keep[index] = true;
+    open
+      ..add((from, index))
+      ..add((index, to));
+  }
+  return [
+    for (var i = 0; i < points.length; i++)
+      if (keep[i]) points[i],
+  ];
+}

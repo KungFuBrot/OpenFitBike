@@ -71,8 +71,9 @@ class OpenFitBikeApp extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       appBarTheme: AppBarTheme(
-        titleTextStyle: text.headlineSmall?.copyWith(
+        titleTextStyle: text.titleLarge?.copyWith(
           color: scheme.onSurface,
+          fontSize: 24,
           fontWeight: FontWeight.w700,
         ),
       ),

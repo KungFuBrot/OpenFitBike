@@ -10,6 +10,7 @@ import 'package:openfitbike/app.dart';
 import 'package:openfitbike/data/memory_store.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/routing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
 
@@ -27,6 +28,7 @@ String place(String name) => jsonEncode({
 
 void main() {
   testWidgets('plans a round trip with places in between', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     final cache = Directory.systemTemp.createTempSync('openfitbike');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),

@@ -17,9 +17,6 @@ class NavigationController extends ChangeNotifier {
 
   static const _rerouteEvery = Duration(seconds: 30);
 
-  /// The phone vibrates this many metres before a turn.
-  static const _announceAt = 60.0;
-
   RouteTracker? _tracker;
   StreamSubscription<TrackPoint>? _positions;
   DateTime? _lastReroute;
@@ -91,7 +88,7 @@ class NavigationController extends ChangeNotifier {
   void _announce(RouteProgress now) {
     final turn = now.turn;
     if (turn == null || identical(turn, _announced)) return;
-    if (now.distanceToTurn! > _announceAt) return;
+    if (now.distanceToTurn! > route!.sport.announceAt) return;
     _announced = turn;
     HapticFeedback.heavyImpact();
   }
@@ -124,7 +121,7 @@ class NavigationController extends ChangeNotifier {
       final fresh = await _routing.route(
         Place('Aktuelle Position', from.position),
         old.destination,
-        preferCycleways: old.preferCycleways,
+        preferPaths: old.preferPaths,
         vias: [for (final v in vias) v.place],
         sport: old.sport,
       );

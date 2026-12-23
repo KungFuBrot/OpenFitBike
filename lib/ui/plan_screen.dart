@@ -13,6 +13,7 @@ import 'navigation_screen.dart';
 import 'place_search.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
+import 'sport_picker.dart';
 import 'stat_grid.dart';
 
 /// Plans a bike route from start to destination.
@@ -40,7 +41,8 @@ class _PlanScreenState extends State<PlanScreen> {
   /// Rides back to the start. [_destination] is not used then.
   bool _roundTrip = false;
   LatLng? _here;
-  bool _preferCycleways = true;
+  bool _preferPaths = true;
+  Sport _sport = Sport.cycling;
   bool _record = true;
   PlannedRoute? _route;
   bool _loading = false;
@@ -53,6 +55,8 @@ class _PlanScreenState extends State<PlanScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _services.settings.addListener(_onSport);
+      _onSport();
       final here = (await _services.location.current())?.position;
       if (here == null || !mounted) return;
       setState(() => _here = here);
@@ -60,8 +64,18 @@ class _PlanScreenState extends State<PlanScreen> {
     });
   }
 
+  /// The sport is the same here and for recording.
+  void _onSport() {
+    final sport = _services.settings.sport;
+    if (sport == _sport) return;
+    setState(() => _sport = sport);
+    // A saved route that was just opened already has this sport.
+    if (_route?.sport != sport) _calculate();
+  }
+
   @override
   void dispose() {
+    _services.settings.removeListener(_onSport);
     _map.dispose();
     super.dispose();
   }
@@ -99,8 +113,9 @@ class _PlanScreenState extends State<PlanScreen> {
       route = await _services.routing.route(
         start,
         _roundTrip ? start : _destination!,
-        preferCycleways: _preferCycleways,
+        preferPaths: _preferPaths,
         vias: _vias,
+        sport: _sport,
       );
     } on RoutingException catch (e) {
       problem = e.message;
@@ -311,11 +326,12 @@ class _PlanScreenState extends State<PlanScreen> {
       _roundTrip = route.isRoundTrip;
       _destination = route.isRoundTrip ? null : route.destination;
       _vias = [for (final v in route.vias) v.place];
-      _preferCycleways = route.preferCycleways;
+      _preferPaths = route.preferPaths;
       _route = route;
       _loading = false;
       _problem = null;
     });
+    _services.settings.chooseSport(route.sport);
     _show(route);
   }
 
@@ -324,8 +340,13 @@ class _PlanScreenState extends State<PlanScreen> {
     final route = _route;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Radtour planen'),
+        title: const Text('Planen'),
         actions: [
+          SportPicker(
+            compact: true,
+            sport: _sport,
+            onChanged: _services.settings.chooseSport,
+          ),
           IconButton(
             tooltip: 'Gespeicherte Routen',
             onPressed: _openSaved,
@@ -480,10 +501,10 @@ class _PlanScreenState extends State<PlanScreen> {
             ),
             const SizedBox(width: 8),
             FilterChip(
-              label: const Text('Radwege bevorzugen'),
-              selected: _preferCycleways,
+              label: Text(_sport.preferLabel),
+              selected: _preferPaths,
               onSelected: (value) {
-                setState(() => _preferCycleways = value);
+                setState(() => _preferPaths = value);
                 _calculate();
               },
             ),
@@ -499,7 +520,7 @@ class _PlanScreenState extends State<PlanScreen> {
         Stat('Strecke', formatDistance(route.distance)),
         Stat('Dauer', formatRoughDuration(route.duration)),
         Stat('Anstieg', '${route.ascent.round()} m'),
-        Stat('Radweg', '${(route.cyclewayShare * 100).round()} %'),
+        Stat(route.sport.pathLabel, '${(route.pathShare * 100).round()} %'),
         Stat('Hauptstraße', '${(route.busyShare * 100).round()} %'),
       ]),
       CheckboxListTile(
@@ -621,10 +642,11 @@ class _SavedRoutes extends StatelessWidget {
           children: [
             for (final route in routes)
               ListTile(
+                leading: Icon(sportIcon(route.sport)),
                 title: Text(route.name),
                 subtitle: Text(
                   '${formatDistance(route.distance)}, '
-                  '${(route.cyclewayShare * 100).round()} % Radweg',
+                  '${(route.pathShare * 100).round()} % ${route.sport.pathLabel}',
                 ),
                 onTap: () => Navigator.pop(context, route),
                 trailing: IconButton(

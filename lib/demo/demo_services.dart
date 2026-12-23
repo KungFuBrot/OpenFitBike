@@ -148,8 +148,17 @@ class DemoHealth implements HealthSource {
         );
       }
     }
-    add(HealthKind.restingHeartRate, 58, const Duration(hours: 5));
-    add(HealthKind.hrv, 41, const Duration(hours: 6));
+    // One value per night, so that the trends have something to show.
+    final nights = newest ?? end.difference(from).inDays;
+    for (var n = 0; n < nights; n++) {
+      final ago = Duration(days: n, hours: 5);
+      add(
+        HealthKind.restingHeartRate,
+        (57 + n / 22 + 2 * sin(n * 1.7)).roundToDouble(),
+        ago,
+      );
+      add(HealthKind.hrv, 43 - n / 15 + 5 * sin(n * 2.3), ago);
+    }
     add(HealthKind.oxygen, 97, const Duration(hours: 6));
     add(HealthKind.respiratoryRate, 14.2, const Duration(hours: 6));
     for (final (kind, perMinute) in [
@@ -176,7 +185,9 @@ class DemoHealth implements HealthSource {
 class DemoLocation implements LocationSource {
   List<LatLng> _path = demoLoop;
   double _travelled = 0;
-  static const _speed = 6.0;
+  Sport sport = Sport.cycling;
+
+  double get _speed => sport == Sport.hiking ? 1.3 : 6;
 
   set path(List<LatLng> value) {
     if (identical(value, _path)) return;
@@ -245,49 +256,60 @@ TrackPoint demoPointOn(
   );
 }
 
-/// A store with two simulated tours.
+/// A store with simulated tours of the last weeks.
 Future<TourStore> demoStore() async {
   final store = MemoryStore();
   final now = DateTime.now();
-  for (final (daysAgo, minutes) in [(1, 14), (4, 9)]) {
-    final start = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      17,
-      12,
-    ).subtract(Duration(days: daysAgo));
+  for (final (daysAgo, minutes, sport) in [
+    (1, 44, Sport.cycling),
+    (4, 95, Sport.hiking),
+    (6, 32, Sport.cycling),
+    (11, 71, Sport.cycling),
+    (18, 130, Sport.hiking),
+    (20, 38, Sport.cycling),
+    (27, 55, Sport.cycling),
+    (33, 80, Sport.cycling),
+    (39, 48, Sport.cycling),
+    (52, 110, Sport.hiking),
+    (75, 64, Sport.cycling),
+    (103, 90, Sport.cycling),
+  ]) {
+    final start = DateTime(now.year, now.month, now.day - daysAgo, 15, 12);
+    DateTime at(int s) => start.add(Duration(seconds: s));
+    final speed = sport == Sport.hiking ? 1.25 : 5.6;
     final track = [
-      for (var s = 0; s < minutes * 60; s += 2)
+      for (var s = 0; s < minutes * 60; s += 5)
         demoPointOn(
           demoLoop,
-          (s * 5.6) % 5200,
-          start.add(Duration(seconds: s)),
-          5.6 + 1.4 * sin(s / 40),
+          (s * speed) % 5200,
+          at(s),
+          speed * (1 + 0.2 * sin(s / 40)),
         ),
     ];
     final health = [
       for (var s = 0; s < minutes * 60; s += 5)
         HealthSample(
           kind: HealthKind.heartRate,
-          time: start.add(Duration(seconds: s)),
-          value: _demoHeartRate(start.add(Duration(seconds: s))),
+          time: at(s),
+          value:
+              _demoHeartRate(at(s)) +
+              (sport == Sport.hiking ? -22 : 24 * sin(s / 600)),
           source: bluetoothSource,
         ),
       HealthSample(
         kind: HealthKind.activeEnergy,
         time: start,
-        end: start.add(Duration(minutes: minutes)),
-        value: minutes * 8.5,
+        end: at(minutes * 60),
+        value: minutes * (sport == Sport.hiking ? 5.5 : 8.5),
         source: 'Google Health (Demo)',
       ),
     ];
     final tour = Tour(
       id: newId(),
-      name: 'Radtour (simuliert)',
-      sport: Sport.cycling,
+      name: '${sport.tourLabel} (simuliert)',
+      sport: sport,
       start: start,
-      end: start.add(Duration(minutes: minutes)),
+      end: at(minutes * 60),
     );
     await store.insert(TourData(summarize(tour, track, health), track, health));
   }

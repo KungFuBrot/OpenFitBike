@@ -1,14 +1,50 @@
 import 'package:latlong2/latlong.dart';
 
-/// Kind of activity. Hiking is planned next: tours, storage and routing
-/// already carry the sport, only the profiles and screens are missing.
+/// Kind of activity.
 enum Sport {
-  cycling('Radfahren', 'Radtour'),
-  hiking('Wandern', 'Wanderung');
+  cycling(
+    label: 'Radfahren',
+    tourLabel: 'Radtour',
+    preferLabel: 'Radwege bevorzugen',
+    pathLabel: 'Radweg',
+    minMovingSpeed: 0.8,
+    minHeadingSpeed: 1.2,
+    announceAt: 60,
+  ),
+  hiking(
+    label: 'Wandern',
+    tourLabel: 'Wanderung',
+    preferLabel: 'Wanderwege bevorzugen',
+    pathLabel: 'Fußweg',
+    minMovingSpeed: 0.3,
+    minHeadingSpeed: 0.6,
+    announceAt: 25,
+  );
 
-  const Sport(this.label, this.tourLabel);
+  const Sport({
+    required this.label,
+    required this.tourLabel,
+    required this.preferLabel,
+    required this.pathLabel,
+    required this.minMovingSpeed,
+    required this.minHeadingSpeed,
+    required this.announceAt,
+  });
   final String label;
   final String tourLabel;
+
+  /// The switch for routes on [pathLabel].
+  final String preferLabel;
+  final String pathLabel;
+
+  /// Metres per second. Slower counts as a rest.
+  final double minMovingSpeed;
+
+  /// Metres per second. Slower, GPS gives no useful direction.
+  final double minHeadingSpeed;
+
+  /// Metres before a turn at which the phone vibrates.
+  final double announceAt;
 
   static Sport parse(String? name) =>
       values.firstWhere((s) => s.name == name, orElse: () => Sport.cycling);
@@ -108,6 +144,7 @@ class Tour {
     this.averageHeartRate,
     this.maxHeartRate,
     this.energy,
+    this.heartSeconds,
   });
 
   final String id;
@@ -130,16 +167,21 @@ class Tour {
   /// Kilocalories.
   final double? energy;
 
+  /// Seconds spent at each heart rate. Heart rate zones come from this, so they
+  /// stay right when the maximum heart rate changes. Null for tours saved by
+  /// version 1.1 or older until the app has added it.
+  final Map<int, int>? heartSeconds;
+
   Duration get duration => (end ?? start).difference(start);
 
   /// Metres per second while moving.
   double get averageSpeed =>
       moving.inSeconds == 0 ? 0 : distance / moving.inSeconds;
 
-  Tour copyWith({String? name, DateTime? end}) => Tour(
+  Tour copyWith({String? name, DateTime? end, Sport? sport}) => Tour(
     id: id,
     name: name ?? this.name,
-    sport: sport,
+    sport: sport ?? this.sport,
     start: start,
     end: end ?? this.end,
     distance: distance,
@@ -148,6 +190,7 @@ class Tour {
     averageHeartRate: averageHeartRate,
     maxHeartRate: maxHeartRate,
     energy: energy,
+    heartSeconds: heartSeconds,
   );
 }
 
@@ -219,9 +262,9 @@ class PlannedRoute {
     required this.distance,
     required this.duration,
     required this.ascent,
-    required this.cyclewayShare,
+    required this.pathShare,
     required this.busyShare,
-    required this.preferCycleways,
+    required this.preferPaths,
     this.vias = const [],
   });
 
@@ -239,12 +282,13 @@ class PlannedRoute {
   final Duration duration;
   final double ascent;
 
-  /// Part of the distance on cycle paths, lanes and bicycle streets, 0 to 1.
-  final double cyclewayShare;
+  /// Part of the distance on ways made for the sport, 0 to 1: cycle paths,
+  /// lanes and bicycle streets, or footpaths and trails.
+  final double pathShare;
 
-  /// Part of the distance on main roads without anything for bikes, 0 to 1.
+  /// Part of the distance on main roads without such a way, 0 to 1.
   final double busyShare;
-  final bool preferCycleways;
+  final bool preferPaths;
 
   /// Places in between, in riding order.
   final List<Via> vias;
@@ -281,9 +325,9 @@ class PlannedRoute {
     'distance': distance,
     'duration': duration.inSeconds,
     'ascent': ascent,
-    'cyclewayShare': cyclewayShare,
+    'cyclewayShare': pathShare,
     'busyShare': busyShare,
-    'preferCycleways': preferCycleways,
+    'preferCycleways': preferPaths,
     'vias': [
       for (final v in vias) {..._placeToJson(v.place), 'index': v.pointIndex},
     ],
@@ -311,9 +355,9 @@ class PlannedRoute {
     distance: (json['distance'] as num).toDouble(),
     duration: Duration(seconds: json['duration'] as int),
     ascent: (json['ascent'] as num).toDouble(),
-    cyclewayShare: (json['cyclewayShare'] as num).toDouble(),
+    pathShare: (json['cyclewayShare'] as num).toDouble(),
     busyShare: (json['busyShare'] as num).toDouble(),
-    preferCycleways: json['preferCycleways'] as bool,
+    preferPaths: json['preferCycleways'] as bool,
     vias: [
       // Routes saved by version 1.0 have none.
       for (final v in json['vias'] as List? ?? const [])

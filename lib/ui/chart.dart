@@ -19,6 +19,9 @@ abstract final class ChartColors {
   static Color elevation(BuildContext c) =>
       _pick(c, const Color(0xFF008A17), const Color(0xFF0AAC23));
 
+  static Color variability(BuildContext c) =>
+      _pick(c, const Color(0xFF6A4CE2), const Color(0xFF9887EF));
+
   static Color _pick(BuildContext c, Color light, Color dark) =>
       Theme.of(c).brightness == Brightness.dark ? dark : light;
 }

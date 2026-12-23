@@ -4,6 +4,8 @@ import 'controllers/live_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/recorder.dart';
 import 'controllers/tour_library.dart';
+import 'controllers/trends_controller.dart';
+import 'controllers/user_settings.dart';
 import 'data/sqlite_store.dart';
 import 'data/tour_store.dart';
 import 'demo/demo_services.dart';
@@ -23,6 +25,7 @@ class AppServices {
   }) : routing = routing ?? RoutingService() {
     live = LiveController(health, sensor);
     library = TourLibrary(store, health);
+    trends = TrendsController(health);
     recorder = Recorder(store, library, location, sensor);
     navigation = NavigationController(location, this.routing);
   }
@@ -32,6 +35,8 @@ class AppServices {
   final RoutingService routing;
   late final LiveController live;
   late final TourLibrary library;
+  late final TrendsController trends;
+  final settings = UserSettings();
   late final Recorder recorder;
   late final NavigationController navigation;
 
@@ -53,6 +58,9 @@ class AppServices {
     final navigation = services.navigation;
     navigation.addListener(
       () => location.path = navigation.route?.points ?? demoLoop,
+    );
+    services.settings.addListener(
+      () => location.sport = services.settings.sport,
     );
     return services;
   }

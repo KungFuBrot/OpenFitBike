@@ -6,6 +6,9 @@ import 'geo.dart';
 /// Adds up distance, moving time and ascent point by point. The same code runs
 /// live during a recording and over a complete track.
 class TrackStats {
+  TrackStats([this.sport = Sport.cycling]);
+
+  final Sport sport;
   double distance = 0;
   Duration moving = Duration.zero;
   double ascent = 0;
@@ -22,7 +25,6 @@ class TrackStats {
 
   /// GPS wanders while standing still. Movement counts from this many metres.
   static const _minStep = 4.0;
-  static const _minMovingSpeed = 0.8;
   static const _maxPlausibleSpeed = 35.0;
   static const _maxGap = Duration(seconds: 30);
 
@@ -48,7 +50,7 @@ class TrackStats {
 
     final speed = p.speed ?? step / seconds;
     maxSpeed = max(maxSpeed, min(speed, _maxPlausibleSpeed));
-    if (speed >= _minMovingSpeed && dt <= _maxGap) moving += dt;
+    if (speed >= sport.minMovingSpeed && dt <= _maxGap) moving += dt;
 
     final fromAnchor = distanceBetween(anchor.position, p.position);
     if (fromAnchor >= _minStep) {
@@ -82,8 +84,11 @@ class TrackStats {
     }
   }
 
-  static TrackStats of(Iterable<TrackPoint> track) {
-    final stats = TrackStats();
+  static TrackStats of(
+    Iterable<TrackPoint> track, [
+    Sport sport = Sport.cycling,
+  ]) {
+    final stats = TrackStats(sport);
     track.forEach(stats.add);
     return stats;
   }
@@ -117,17 +122,36 @@ List<HealthSample> mergeHeartRate(List<HealthSample> samples) {
   return merged;
 }
 
+/// How long each heart rate lasted, in seconds.
+Map<int, int> secondsPerHeartRate(List<HealthSample> series) {
+  final millis = <int, int>{};
+  for (var i = 1; i < series.length; i++) {
+    final dt = min(
+      series[i].time.difference(series[i - 1].time).inMilliseconds,
+      _maxHeartRateStep,
+    );
+    final bpm = ((series[i].value + series[i - 1].value) / 2).round();
+    millis.update(bpm, (sum) => sum + dt, ifAbsent: () => dt);
+  }
+  return {
+    for (final MapEntry(:key, :value) in millis.entries)
+      if (value >= 500) key: (value / 1000).round(),
+  };
+}
+
+/// Longer gaps between two samples count only this many milliseconds.
+const _maxHeartRateStep = 60000;
+
 /// Mean over time, so dense and sparse stretches of samples count equally.
 double? averageOverTime(List<HealthSample> series) {
   if (series.isEmpty) return null;
   if (series.length == 1) return series.first.value;
-  const maxStep = 60000;
   var sum = 0.0;
   var weight = 0.0;
   for (var i = 1; i < series.length; i++) {
     final dt = min(
       series[i].time.difference(series[i - 1].time).inMilliseconds,
-      maxStep,
+      _maxHeartRateStep,
     );
     sum += dt * (series[i].value + series[i - 1].value) / 2;
     weight += dt;
@@ -169,7 +193,7 @@ double? amountWithin(
 
 /// Fills in the summary of [tour] from its track and health samples.
 Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
-  final stats = TrackStats.of(track);
+  final stats = TrackStats.of(track, tour.sport);
   final heart = mergeHeartRate(health);
   final end = tour.end ?? tour.start;
   return Tour(
@@ -186,6 +210,7 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     energy:
         amountWithin(health, HealthKind.activeEnergy, tour.start, end) ??
         amountWithin(health, HealthKind.totalEnergy, tour.start, end),
+    heartSeconds: secondsPerHeartRate(heart),
   );
 }
 

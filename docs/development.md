@@ -5,7 +5,7 @@
 | Folder | Content |
 |---|---|
 | `lib/models.dart` | Tours, track points, health samples, planned routes |
-| `lib/logic/` | Calculations without Flutter: distances, statistics, route tracking |
+| `lib/logic/` | Calculations without Flutter: distances, statistics, route tracking, analysis |
 | `lib/services/` | Health Connect, Bluetooth sensor, GPS, routing. Each sensor has an interface, so tests and the demo can replace it. |
 | `lib/data/` | SQLite storage, GPX and JSON files |
 | `lib/controllers/` | State of the live view, recording, navigation and tour list |
@@ -31,6 +31,12 @@
 | Hamburg | 41 % / 8 % | 56 % / 16 % |
 | Munich | 85 % / 2 % | 71 % / 5 % |
 | Countryside near Göttingen | 47 % / 12 % | 10 % / 50 % |
+
+**Hiking.** Uses BRouter's `hiking-mountain` profile, limited to SAC scale T2, so without exposed paths. With the switch on, `path_preference` is 20. On three test routes that raised the share of footpaths from 57 to 85 % (Brocken), 52 to 71 % (Bastei) and 97 to 98 % (Grunewald). BRouter's walking times are optimistic, so the app calculates them after DIN 33466, without breaks. On a hike, slower movement still counts as moving.
+
+**Heart rate zones.** Five zones from 50 % of the maximum heart rate up, in steps of 10 %. The maximum is a measured value or estimated as 208 - 0.7 x age (Tanaka 2001). Each tour stores the seconds per heart rate instead of the zones, so a new maximum also corrects old tours.
+
+**Trends.** Resting heart rate and HRV are read from Health Connect each time and not stored. Health Connect gives an app only data from 30 days before the permission was granted, so the 90 days fill up over time.
 
 **Places in between.** BRouter gets all points in one request. The app then finds where the route passes each place, so the navigation knows which ones are still ahead. After leaving the route, only those stay in the new one. A new place goes where it costs the smallest detour, and can be dragged elsewhere.
 
@@ -60,7 +66,3 @@ Published versions are signed with a key outside the repository: `keys/openfitbi
 1. Raise `version` in `pubspec.yaml` (also the number after `+`) and `appVersion` in `lib/config.dart`.
 2. `flutter analyze`, `flutter test`, `flutter build apk --release --target-platform android-arm64`
 3. `gh release create v1.2.3 OpenFitBike-1.2.3.apk`
-
-## Hiking
-
-Tours, storage, files and routes already carry a sport. Still missing: a choice of sport when starting and planning, and a hiking profile in `RoutingService.route`.

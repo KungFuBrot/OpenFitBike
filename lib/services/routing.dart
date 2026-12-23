@@ -48,13 +48,15 @@ class RoutingService {
     return parsePlaces(body);
   }
 
-  /// Calculates a bike route that passes [vias] in their order. Without [preferCycleways] it takes the faster
-  /// way. With it, no single BRouter profile is best everywhere, so two are
-  /// asked and the better answer wins.
+  /// Calculates a route that passes [vias] in their order.
+  ///
+  /// By bike: without [preferPaths] it takes the faster way. With it, no single
+  /// BRouter profile is best everywhere, so two are asked and the better
+  /// answer wins.
   Future<PlannedRoute> route(
     Place start,
     Place destination, {
-    required bool preferCycleways,
+    required bool preferPaths,
     List<Place> vias = const [],
     Sport sport = Sport.cycling,
   }) async {
@@ -75,11 +77,20 @@ class RoutingService {
       ),
       start: start,
       destination: destination,
-      preferCycleways: preferCycleways,
+      preferPaths: preferPaths,
       vias: vias,
       sport: sport,
     );
-    if (!preferCycleways) return ask({'profile': 'fastbike'});
+    if (sport == Sport.hiking) {
+      return ask({
+        'profile': 'hiking-mountain',
+        // Nothing harder than T2, "mountain hiking": no exposed paths that
+        // need hands or alpine experience.
+        'profile:SAC_scale_limit': '2',
+        if (preferPaths) 'profile:path_preference': '20',
+      });
+    }
+    if (!preferPaths) return ask({'profile': 'fastbike'});
 
     RoutingException? problem;
     final routes = <PlannedRoute>[];
@@ -121,7 +132,7 @@ class RoutingService {
     }
     if (body.contains('no track found') || body.contains('island')) {
       throw const RoutingException(
-        'Zwischen diesen Punkten gibt es keinen Radweg.',
+        'Zwischen diesen Punkten gibt es keinen Weg.',
       );
     }
     // Measured on brouter.de: only very long routes get this answer.
@@ -179,7 +190,7 @@ List<Place> parsePlaces(String body) {
 PlannedRoute mostBikeFriendly(List<PlannedRoute> routes) {
   final shortest = routes.map((r) => r.distance).reduce(min);
   double score(PlannedRoute r) =>
-      r.cyclewayShare -
+      r.pathShare -
       2 * r.busyShare -
       (shortest == 0 ? 0 : r.distance / shortest - 1);
   return routes.reduce((a, b) => score(b) > score(a) ? b : a);
@@ -208,7 +219,7 @@ PlannedRoute parseRoute(
   String body, {
   required Place start,
   required Place destination,
-  required bool preferCycleways,
+  required bool preferPaths,
   List<Place> vias = const [],
   Sport sport = Sport.cycling,
 }) {
@@ -229,6 +240,7 @@ PlannedRoute parseRoute(
     throw const RoutingException('Start und Ziel liegen zu nah beieinander.');
   }
   double number(String key) => double.tryParse('${p[key]}') ?? 0;
+  final up = number('filtered ascend');
   final messages = p['messages'] as List? ?? const [];
   return PlannedRoute(
     id: newId(),
@@ -245,11 +257,24 @@ PlannedRoute parseRoute(
             Turn(hint[0] as int, kind, roundaboutExit: (hint[2] as int).abs()),
     ],
     distance: number('track-length'),
-    duration: Duration(seconds: number('total-time').round()),
-    ascent: number('filtered ascend'),
-    cyclewayShare: _share(messages, isCycleway),
-    busyShare: _share(messages, isBusyRoad),
-    preferCycleways: preferCycleways,
+    // BRouter's walking times are optimistic, so the app uses its own.
+    duration: sport == Sport.hiking
+        ? hikingTime(
+            distance: number('track-length'),
+            up: up,
+            down: up - number('plain-ascend'),
+          )
+        : Duration(seconds: number('total-time').round()),
+    ascent: up,
+    pathShare: _share(
+      messages,
+      sport == Sport.hiking ? isFootpath : isCycleway,
+    ),
+    busyShare: _share(
+      messages,
+      sport == Sport.hiking ? isRoadWithoutSidewalk : isBusyRoad,
+    ),
+    preferPaths: preferPaths,
     vias: locateVias(points, vias),
   );
 }
@@ -302,17 +327,59 @@ bool isCycleway(String wayTags) {
   return false;
 }
 
+const _mainRoads = {
+  'highway=trunk',
+  'highway=trunk_link',
+  'highway=primary',
+  'highway=primary_link',
+  'highway=secondary',
+  'highway=secondary_link',
+  'highway=tertiary',
+  'highway=tertiary_link',
+};
+
 /// Whether the way is a main road without a path or lane for bikes.
-bool isBusyRoad(String wayTags) {
-  const main = {
-    'highway=trunk',
-    'highway=trunk_link',
-    'highway=primary',
-    'highway=primary_link',
-    'highway=secondary',
-    'highway=secondary_link',
-    'highway=tertiary',
-    'highway=tertiary_link',
+bool isBusyRoad(String wayTags) =>
+    wayTags.split(' ').any(_mainRoads.contains) && !isCycleway(wayTags);
+
+/// Whether the way is a trail or another way away from cars.
+bool isFootpath(String wayTags) {
+  const paths = {
+    'highway=path',
+    'highway=track',
+    'highway=footway',
+    'highway=bridleway',
+    'highway=steps',
+    'highway=pedestrian',
   };
-  return wayTags.split(' ').any(main.contains) && !isCycleway(wayTags);
+  return wayTags.split(' ').any(paths.contains);
+}
+
+/// Whether the way is a main road where walkers have no way of their own.
+bool isRoadWithoutSidewalk(String wayTags) {
+  const beside = {
+    'sidewalk=both',
+    'sidewalk=left',
+    'sidewalk=right',
+    'sidewalk=yes',
+    'foot=use_sidepath',
+    'foot=designated',
+  };
+  final tags = wayTags.split(' ');
+  return tags.any(_mainRoads.contains) && !tags.any(beside.contains);
+}
+
+/// Walking time after the German standard DIN 33466: 4 km/h on the flat, 300 m
+/// up or 500 m down per hour. The smaller of both times counts half. Without
+/// breaks. Distances in metres.
+Duration hikingTime({
+  required double distance,
+  required double up,
+  required double down,
+}) {
+  final flat = distance / 4000;
+  final climb = max(up, 0) / 300 + max(down, 0) / 500;
+  return Duration(
+    seconds: ((max(flat, climb) + min(flat, climb) / 2) * 3600).round(),
+  );
 }

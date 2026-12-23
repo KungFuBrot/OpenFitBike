@@ -30,9 +30,9 @@ PlannedRoute straight(
   distance: 0,
   duration: const Duration(minutes: 10),
   ascent: 0,
-  cyclewayShare: 0,
+  pathShare: 0,
   busyShare: 0,
-  preferCycleways: true,
+  preferPaths: true,
   vias: vias,
 );
 
@@ -50,12 +50,12 @@ void main() {
         fixture,
         start: start,
         destination: destination,
-        preferCycleways: true,
+        preferPaths: true,
       );
       expect(route.points.length, 298);
       expect(route.distance, 6152);
       expect(route.duration, const Duration(seconds: 1096));
-      expect(route.cyclewayShare, inInclusiveRange(0.3, 0.95));
+      expect(route.pathShare, inInclusiveRange(0.3, 0.95));
       expect(route.turns, isNotEmpty);
       expect(route.turns.first.kind, TurnKind.left);
       final copy = PlannedRoute.fromJson(route.toJson());
@@ -77,7 +77,7 @@ void main() {
         fixture,
         start: start,
         destination: destination,
-        preferCycleways: false,
+        preferPaths: false,
       );
       final vias = [
         Place('A', plain.points[60]),
@@ -86,7 +86,7 @@ void main() {
       final route = await service.route(
         start,
         destination,
-        preferCycleways: false,
+        preferPaths: false,
         vias: vias,
       );
       expect(request.queryParameters['lonlats']!.split('|').length, 4);
@@ -102,7 +102,7 @@ void main() {
       final round = await service.route(
         start,
         start,
-        preferCycleways: false,
+        preferPaths: false,
         vias: [vias.first],
       );
       expect(round.isRoundTrip, isTrue);
@@ -118,8 +118,8 @@ void main() {
           return http.Response(fixture, 200);
         }),
       );
-      await service.route(start, destination, preferCycleways: true);
-      await service.route(start, destination, preferCycleways: false);
+      await service.route(start, destination, preferPaths: true);
+      await service.route(start, destination, preferPaths: false);
       expect(requests.map((r) => r.queryParameters['profile']), [
         'trekking',
         'trekking',
@@ -132,12 +132,67 @@ void main() {
       );
     });
 
+    test('hiking has its own profile, paths and walking time', () async {
+      final requests = <Uri>[];
+      final service = RoutingService(
+        client: MockClient((r) async {
+          requests.add(r.url);
+          return http.Response(fixture, 200);
+        }),
+      );
+      final route = await service.route(
+        start,
+        destination,
+        preferPaths: true,
+        sport: Sport.hiking,
+      );
+      await service.route(
+        start,
+        destination,
+        preferPaths: false,
+        sport: Sport.hiking,
+      );
+      expect(requests.length, 2);
+      final [on, off] = [for (final r in requests) r.queryParameters];
+      expect(on['profile'], 'hiking-mountain');
+      expect(on['profile:path_preference'], '20');
+      expect(off.containsKey('profile:path_preference'), isFalse);
+      for (final q in [on, off]) {
+        expect(q['profile:SAC_scale_limit'], '2', reason: 'no exposed paths');
+      }
+      expect(route.sport, Sport.hiking);
+      // 6.2 km with 12 m up.
+      expect(route.duration.inMinutes, inInclusiveRange(92, 95));
+      expect(PlannedRoute.fromJson(route.toJson()).sport, Sport.hiking);
+    });
+
+    test('walking time follows DIN 33466', () {
+      // 8 km take 2 h, 600 m up and 500 m down 3 h: 3 h + half of 2 h.
+      expect(
+        hikingTime(distance: 8000, up: 600, down: 500),
+        const Duration(hours: 4),
+      );
+      expect(
+        hikingTime(distance: 4000, up: 0, down: -1),
+        const Duration(hours: 1),
+      );
+    });
+
+    test('recognises ways for walkers', () {
+      expect(isFootpath('highway=path sac_scale=hiking'), isTrue);
+      expect(isFootpath('highway=track surface=gravel'), isTrue);
+      expect(isFootpath('highway=residential'), isFalse);
+      expect(isRoadWithoutSidewalk('highway=secondary'), isTrue);
+      expect(isRoadWithoutSidewalk('highway=secondary sidewalk=both'), isFalse);
+      expect(isRoadWithoutSidewalk('highway=track'), isFalse);
+    });
+
     test('explains errors', () async {
       Future<void> says(int status, String body, String text) => expectLater(
         RoutingService(
           client: MockClient((_) async => http.Response(body, status)),
           retryPause: Duration.zero,
-        ).route(start, destination, preferCycleways: true),
+        ).route(start, destination, preferPaths: true),
         throwsA(
           isA<RoutingException>().having(
             (e) => e.message,
@@ -167,11 +222,7 @@ void main() {
         }),
         retryPause: Duration.zero,
       );
-      final route = await service.route(
-        start,
-        destination,
-        preferCycleways: true,
-      );
+      final route = await service.route(start, destination, preferPaths: true);
       expect(route.points, isNotEmpty);
       expect(requests, 3);
     });
@@ -200,11 +251,7 @@ void main() {
         ),
         retryPause: Duration.zero,
       );
-      final route = await service.route(
-        start,
-        destination,
-        preferCycleways: true,
-      );
+      final route = await service.route(start, destination, preferPaths: true);
       expect(route.distance, 6152);
     });
 

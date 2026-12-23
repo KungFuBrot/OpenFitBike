@@ -12,6 +12,7 @@ import 'format.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
 import 'stat_grid.dart';
+import 'zone_bars.dart';
 
 /// One saved tour: map, numbers and charts.
 class TourScreen extends StatefulWidget {
@@ -72,6 +73,11 @@ class _TourScreenState extends State<TourScreen> {
     await _load();
   }
 
+  Future<void> _changeSport(Sport sport) async {
+    await _library.changeSport(widget.id, sport);
+    await _load();
+  }
+
   Future<void> _delete() async {
     final navigator = Navigator.of(context);
     final sure = await showDialog<bool>(
@@ -126,6 +132,12 @@ class _TourScreenState extends State<TourScreen> {
                 value: () => _rename(tour),
                 child: const Text('Umbenennen'),
               ),
+              for (final sport in Sport.values)
+                if (sport != tour.sport)
+                  PopupMenuItem(
+                    value: () => _changeSport(sport),
+                    child: Text('In ${sport.tourLabel} ändern'),
+                  ),
               PopupMenuItem(value: _delete, child: const Text('Löschen')),
             ],
           ),
@@ -241,6 +253,11 @@ class _TourScreenState extends State<TourScreen> {
     return [
       if (heart.length > 1)
         chart('Puls (bpm)', heart, ChartColors.heartRate(context), 'bpm'),
+      if (heart.length > 1)
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: ZoneBars(data.tour.heartSeconds ?? const {}),
+        ),
       if (speed.length > 1)
         chart('Tempo (km/h)', speed, ChartColors.speed(context), 'km/h'),
       if (elevation.length > 1)

@@ -47,9 +47,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
   double _heading = 0;
   Place? _announced;
 
-  /// GPS gives no useful direction below walking pace.
-  static const _minHeadingSpeed = 1.2;
-
   @override
   void initState() {
     super.initState();
@@ -82,7 +79,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
     }
     final p = _navigation.position;
     if (p == null) return;
-    if ((p.speed ?? 0) >= _minHeadingSpeed && p.heading != null) {
+    final fastEnough =
+        (p.speed ?? 0) >= (_navigation.route?.sport.minHeadingSpeed ?? 0);
+    if (fastEnough && p.heading != null) {
       _heading = p.heading!;
     }
     if (_follow) _center();
@@ -216,7 +215,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
           : recorder.active
           ? () => confirmStop(context)
           : () async {
-              final problem = await recorder.start();
+              final problem = await recorder.start(
+                sport: _navigation.route?.sport ?? Sport.cycling,
+              );
               if (problem != null && context.mounted) {
                 showProblem(context, problem);
               }

@@ -87,6 +87,27 @@ class TourLibrary extends ChangeNotifier {
     }
   }
 
+  /// Adds what newer app versions know about a tour to older ones.
+  Future<void> completeSummaries() async {
+    final old = tours.where((t) => t.heartSeconds == null).toList();
+    for (final tour in old) {
+      final data = await _store.load(tour.id);
+      if (data == null) continue;
+      await _store.saveTour(summarize(data.tour, data.track, data.health));
+    }
+    if (old.isNotEmpty) await reload();
+  }
+
+  /// Changes the sport, which also changes what counts as a rest.
+  Future<void> changeSport(String id, Sport sport) async {
+    final data = await _store.load(id);
+    if (data == null) return;
+    await _store.saveTour(
+      summarize(data.tour.copyWith(sport: sport), data.track, data.health),
+    );
+    await reload();
+  }
+
   Future<void> rename(Tour tour, String name) async {
     await _store.saveTour(tour.copyWith(name: name));
     await reload();

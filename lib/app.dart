@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'services.dart';
+import 'ui/analysis_screen.dart';
 import 'ui/live_screen.dart';
 import 'ui/plan_screen.dart';
 import 'ui/ride_screen.dart';
@@ -62,6 +63,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _start() async {
     _services.live.resume();
     unawaited(_services.sensor.restore());
+    unawaited(_services.settings.load());
     final recovered = await _services.library.recover();
     await _services.library.reload();
     if (recovered > 0 && mounted) {
@@ -74,6 +76,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       );
     }
+    await _services.library.completeSummaries();
     await _services.library.refreshRecent();
   }
 
@@ -96,11 +99,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Scaffold(
     body: IndexedStack(
       index: _tab,
-      children: const [LiveScreen(), RideScreen(), PlanScreen(), ToursScreen()],
+      children: const [
+        LiveScreen(),
+        RideScreen(),
+        PlanScreen(),
+        ToursScreen(),
+        AnalysisScreen(),
+      ],
     ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: _tab,
-      onDestinationSelected: (i) => setState(() => _tab = i),
+      onDestinationSelected: (i) {
+        setState(() => _tab = i);
+        if (i == 4) _services.trends.load();
+      },
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.favorite_outline),
@@ -108,9 +120,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           label: 'Live',
         ),
         NavigationDestination(
-          icon: Icon(Icons.directions_bike_outlined),
-          selectedIcon: Icon(Icons.directions_bike),
-          label: 'Fahrt',
+          icon: Icon(Icons.radio_button_checked),
+          label: 'Unterwegs',
         ),
         NavigationDestination(
           icon: Icon(Icons.map_outlined),
@@ -122,6 +133,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           selectedIcon: Icon(Icons.history),
           label: 'Touren',
         ),
+        NavigationDestination(icon: Icon(Icons.insights), label: 'Auswertung'),
       ],
     ),
   );

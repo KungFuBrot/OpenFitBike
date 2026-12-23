@@ -1,0 +1,185 @@
+import '../models.dart';
+
+/// Heart rate zones as parts of the maximum heart rate, in steps of ten
+/// percent from 50 % up. Index 0 is everything below.
+enum HeartZone {
+  below('Unter 50 %'),
+  veryLight('1 Sehr leicht'),
+  light('2 Leicht'),
+  moderate('3 Moderat'),
+  hard('4 Hart'),
+  maximum('5 Maximal');
+
+  const HeartZone(this.label);
+  final String label;
+
+  static HeartZone of(num bpm, int maxHeartRate) =>
+      values[((bpm * 10 / maxHeartRate).floor() - 4).clamp(0, 5)];
+
+  /// The range in beats per minute, for the display.
+  String range(int maxHeartRate) {
+    int bound(int tenths) => (maxHeartRate * tenths / 10).ceil();
+    return switch (this) {
+      below => 'unter ${bound(5)}',
+      maximum => 'ab ${bound(9)}',
+      _ => '${bound(index + 4)}–${bound(index + 5) - 1}',
+    };
+  }
+}
+
+/// Time in each zone, in the order of [HeartZone.values].
+List<Duration> timeInZones(Map<int, int> heartSeconds, int maxHeartRate) {
+  final seconds = List.filled(HeartZone.values.length, 0);
+  heartSeconds.forEach((bpm, s) {
+    seconds[HeartZone.of(bpm, maxHeartRate).index] += s;
+  });
+  return [for (final s in seconds) Duration(seconds: s)];
+}
+
+/// Usual estimate of the maximum heart rate: 208 - 0.7 x age (Tanaka 2001).
+int estimatedMaxHeartRate(int age) => (208 - 0.7 * age).round();
+
+enum PeriodKind {
+  week('Wochen', 8),
+  month('Monate', 12);
+
+  const PeriodKind(this.label, this.shown);
+  final String label;
+
+  /// Number of periods in the chart.
+  final int shown;
+}
+
+/// A calendar week or month.
+class Period {
+  const Period(this.kind, this.start, this.end);
+  final PeriodKind kind;
+  final DateTime start;
+
+  /// First moment after the period.
+  final DateTime end;
+
+  bool contains(DateTime t) => !t.isBefore(start) && t.isBefore(end);
+
+  static const _months = [
+    'Januar',
+    'Februar',
+    'März',
+    'April',
+    'Mai',
+    'Juni',
+    'Juli',
+    'August',
+    'September',
+    'Oktober',
+    'November',
+    'Dezember',
+  ];
+
+  String get shortLabel => kind == PeriodKind.month
+      ? _months[start.month - 1].substring(0, 3)
+      : '${start.day}.${start.month}.';
+
+  String get label {
+    if (kind == PeriodKind.month) {
+      return '${_months[start.month - 1]} ${start.year}';
+    }
+    final last = DateTime(end.year, end.month, end.day - 1);
+    return '${start.day}.${start.month}. bis ${last.day}.${last.month}.${last.year}';
+  }
+
+  /// The last periods up to the one with [now], oldest first. Weeks start on
+  /// Monday.
+  static List<Period> last(PeriodKind kind, DateTime now) => [
+    for (var back = kind.shown - 1; back >= 0; back--)
+      if (kind == PeriodKind.month)
+        Period(
+          kind,
+          DateTime(now.year, now.month - back),
+          DateTime(now.year, now.month - back + 1),
+        )
+      else
+        () {
+          // Calendar days, not 24 hours, because of daylight saving time.
+          final monday = now.day - now.weekday + 1 - 7 * back;
+          return Period(
+            kind,
+            DateTime(now.year, now.month, monday),
+            DateTime(now.year, now.month, monday + 7),
+          );
+        }(),
+  ];
+}
+
+/// Sums over several tours.
+class Totals {
+  Totals(Iterable<Tour> tours) : tours = tours.toList() {
+    for (final t in this.tours) {
+      distance += t.distance;
+      moving += t.moving;
+      ascent += t.ascent;
+      if (t.energy case final e?) energy = (energy ?? 0) + e;
+      t.heartSeconds?.forEach(
+        (bpm, s) => heartSeconds.update(bpm, (v) => v + s, ifAbsent: () => s),
+      );
+    }
+  }
+
+  final List<Tour> tours;
+  double distance = 0;
+  Duration moving = Duration.zero;
+  double ascent = 0;
+  double? energy;
+  final heartSeconds = <int, int>{};
+
+  double? get averageHeartRate {
+    var beats = 0;
+    var seconds = 0;
+    heartSeconds.forEach((bpm, s) {
+      beats += bpm * s;
+      seconds += s;
+    });
+    return seconds == 0 ? null : beats / seconds;
+  }
+}
+
+class DailyValue {
+  const DailyValue(this.day, this.value);
+  final DateTime day;
+  final double value;
+}
+
+/// One mean value per day, oldest first.
+List<DailyValue> dailyMeans(Iterable<HealthSample> samples) {
+  final byDay = <DateTime, List<double>>{};
+  for (final s in samples) {
+    final day = DateTime(s.time.year, s.time.month, s.time.day);
+    byDay.putIfAbsent(day, () => []).add(s.value);
+  }
+  return [
+    for (final e in byDay.entries)
+      DailyValue(e.key, e.value.reduce((a, b) => a + b) / e.value.length),
+  ]..sort((a, b) => a.day.compareTo(b.day));
+}
+
+/// The mean of the last seven days next to the four weeks before. Null when
+/// one of the two has fewer than three days with a value.
+({double recent, double before})? compareWeeks(
+  List<DailyValue> values,
+  DateTime now,
+) {
+  DateTime ago(int days) => DateTime(now.year, now.month, now.day - days);
+  double? mean(DateTime from, DateTime to) {
+    final part = [
+      for (final v in values)
+        if (!v.day.isBefore(from) && v.day.isBefore(to)) v.value,
+    ];
+    return part.length < 3 ? null : part.reduce((a, b) => a + b) / part.length;
+  }
+
+  final recent = mean(ago(6), ago(-1));
+  final before = mean(ago(34), ago(6));
+  return recent == null || before == null
+      ? null
+      : (recent: recent, before: before);
+}

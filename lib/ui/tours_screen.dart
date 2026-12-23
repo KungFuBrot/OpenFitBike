@@ -6,6 +6,7 @@ import '../services.dart';
 import 'export_sheet.dart';
 import 'format.dart';
 import 'ride_screen.dart';
+import 'sport_picker.dart';
 import 'tour_screen.dart';
 
 /// All saved tours, with import and export.
@@ -76,7 +77,7 @@ class ToursScreen extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(
-                    'Noch keine Touren. Starte eine unter „Fahrt“ oder '
+                    'Noch keine Touren. Starte eine unter „Unterwegs“ oder '
                     'importiere eine GPX-Datei.',
                     textAlign: TextAlign.center,
                   ),
@@ -100,9 +101,7 @@ class _TourTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final heart = tour.averageHeartRate;
     return ListTile(
-      leading: Icon(
-        tour.sport == Sport.hiking ? Icons.hiking : Icons.directions_bike,
-      ),
+      leading: Icon(sportIcon(tour.sport)),
       title: Text(tour.name),
       subtitle: Text(
         '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr\n'

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfitbike/controllers/recorder.dart';
 import 'package:openfitbike/controllers/tour_library.dart';
@@ -153,6 +155,95 @@ void main() {
     await library.delete('x');
     await store.insert(TourData(tour, const [], const []));
     expect((await store.load('x'))!.track, isEmpty);
+  });
+
+  test('changing the sport updates the moving time', () async {
+    final tour = Tour(
+      id: 'x',
+      name: 'x',
+      sport: Sport.cycling,
+      start: at(0),
+      end: at(200),
+    );
+    final climb = [for (var i = 0; i <= 100; i++) north(i * 2, i * 1.0)];
+    await store.insert(TourData(tour, climb, const []));
+    await library.changeSport('x', Sport.hiking);
+    expect(library.tours.single.sport, Sport.hiking);
+    expect(library.tours.single.moving, const Duration(seconds: 200));
+    expect((await store.load('x'))!.track.length, 101);
+  });
+
+  test('tours of version 1.1 survive the update', () async {
+    final folder = Directory.systemTemp.createTempSync('openfitbike');
+    final path = '${folder.path}/old.db';
+    final old = await databaseFactoryFfiNoIsolate.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (db, _) async {
+          // The tables as version 1.1 created them.
+          await db.execute(
+            'CREATE TABLE tours(id TEXT PRIMARY KEY, name TEXT NOT NULL, '
+            'sport TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, '
+            'distance_m REAL NOT NULL, moving_ms INTEGER NOT NULL, '
+            'ascent_m REAL NOT NULL, average_heart_rate REAL, '
+            'max_heart_rate REAL, energy_kcal REAL)',
+          );
+          await db.execute(
+            'CREATE TABLE track_points(tour_id TEXT NOT NULL REFERENCES '
+            'tours(id) ON DELETE CASCADE, time_ms INTEGER NOT NULL, '
+            'lat REAL NOT NULL, lon REAL NOT NULL, elevation REAL, '
+            'speed REAL, accuracy REAL)',
+          );
+          await db.execute(
+            'CREATE TABLE health_samples(tour_id TEXT NOT NULL REFERENCES '
+            'tours(id) ON DELETE CASCADE, kind TEXT NOT NULL, '
+            'time_ms INTEGER NOT NULL, end_ms INTEGER, value REAL NOT NULL, '
+            'source TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE planned_routes(id TEXT PRIMARY KEY, '
+            'created_ms INTEGER NOT NULL, json TEXT NOT NULL)',
+          );
+        },
+      ),
+    );
+    final start = at(0).millisecondsSinceEpoch;
+    await old.insert('tours', {
+      'id': 'a',
+      'name': 'Alt',
+      'sport': 'cycling',
+      'start_ms': start,
+      'end_ms': start + 60000,
+      'distance_m': 0.0,
+      'moving_ms': 0,
+      'ascent_m': 0.0,
+      'average_heart_rate': 120.0,
+    });
+    for (var s = 0; s <= 60; s += 10) {
+      await old.insert('health_samples', {
+        'tour_id': 'a',
+        'kind': 'heartRate',
+        'time_ms': start + s * 1000,
+        'value': 120.0,
+        'source': 'bluetooth',
+      });
+    }
+    await old.close();
+
+    final updated = await SqliteStore.open(
+      factory: databaseFactoryFfiNoIsolate,
+      path: path,
+    );
+    final tours = TourLibrary(updated, health);
+    await tours.reload();
+    expect(tours.tours.single.name, 'Alt');
+    expect(tours.tours.single.heartSeconds, isNull);
+    await tours.completeSummaries();
+    expect(tours.tours.single.heartSeconds, {120: 60});
+    expect((await updated.load('a'))!.health.length, 7);
+    await updated.close();
+    folder.deleteSync(recursive: true);
   });
 
   test('keeps planned routes', () async {

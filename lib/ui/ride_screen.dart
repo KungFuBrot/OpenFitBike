@@ -11,6 +11,7 @@ import 'format.dart';
 import 'navigation_screen.dart';
 import 'ride_map.dart';
 import 'screen_on.dart';
+import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_screen.dart';
 
@@ -43,7 +44,7 @@ Future<bool> confirmStop(BuildContext context) async {
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Weiterfahren'),
+          child: const Text('Weiter aufzeichnen'),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, 'save'),
@@ -155,18 +156,19 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   Future<void> _start() async {
-    final problem = await _recorder.start();
+    final problem = await _recorder.start(sport: _services.settings.sport);
     if (problem != null && mounted) showProblem(context, problem);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Fahrt')),
+    appBar: AppBar(title: const Text('Unterwegs')),
     body: ListenableBuilder(
       listenable: Listenable.merge([
         _recorder,
         _services.live,
         _services.navigation,
+        _services.settings,
       ]),
       builder: (context, _) {
         final tour = _recorder.tour;
@@ -208,7 +210,16 @@ class _RideScreenState extends State<RideScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  if (tour != null) _stats(tour) else _hint(context),
+                  if (tour != null)
+                    _stats(tour)
+                  else ...[
+                    SportPicker(
+                      sport: _services.settings.sport,
+                      onChanged: _services.settings.chooseSport,
+                    ),
+                    const SizedBox(height: 12),
+                    _hint(context),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -252,7 +263,7 @@ class _RideScreenState extends State<RideScreen> {
 
   Widget _hint(BuildContext context) => Text(
     _services.live.sensorName == null
-        ? 'Zeichnet Strecke und Zeit auf. Für den Puls während der Fahrt '
+        ? 'Zeichnet Strecke und Zeit auf. Für den Puls unterwegs '
               'verbinde unter „Live“ den Sensor. Sonst kommen die '
               'Gesundheitsdaten nach dem Synchronisieren dazu.'
         : 'Zeichnet Strecke, Zeit und Puls auf.',

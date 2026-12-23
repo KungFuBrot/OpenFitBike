@@ -18,7 +18,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -33,7 +33,8 @@ class SqliteStore implements TourStore {
               ascent_m REAL NOT NULL,
               average_heart_rate REAL,
               max_heart_rate REAL,
-              energy_kcal REAL)''');
+              energy_kcal REAL,
+              heart_seconds TEXT)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -62,6 +63,11 @@ class SqliteStore implements TourStore {
               id TEXT PRIMARY KEY,
               created_ms INTEGER NOT NULL,
               json TEXT NOT NULL)''');
+        },
+        onUpgrade: (db, from, _) async {
+          if (from < 2) {
+            await db.execute('ALTER TABLE tours ADD COLUMN heart_seconds TEXT');
+          }
         },
       ),
     );
@@ -145,6 +151,11 @@ class SqliteStore implements TourStore {
       'average_heart_rate': t.averageHeartRate,
       'max_heart_rate': t.maxHeartRate,
       'energy_kcal': t.energy,
+      'heart_seconds': t.heartSeconds == null
+          ? null
+          : jsonEncode({
+              for (final e in t.heartSeconds!.entries) '${e.key}': e.value,
+            }),
     };
     // Not "INSERT OR REPLACE": that deletes the old row first, and with it the
     // track and the health samples.
@@ -244,6 +255,13 @@ class SqliteStore implements TourStore {
   static DateTime? _time(Object? ms) =>
       ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms as int);
 
+  static Map<int, int>? _heartSeconds(String? json) => json == null
+      ? null
+      : {
+          for (final e in (jsonDecode(json) as Map<String, dynamic>).entries)
+            int.parse(e.key): e.value as int,
+        };
+
   static Tour _tour(Map<String, Object?> r) => Tour(
     id: r['id'] as String,
     name: r['name'] as String,
@@ -256,5 +274,6 @@ class SqliteStore implements TourStore {
     averageHeartRate: r['average_heart_rate'] as double?,
     maxHeartRate: r['max_heart_rate'] as double?,
     energy: r['energy_kcal'] as double?,
+    heartSeconds: _heartSeconds(r['heart_seconds'] as String?),
   );
 }

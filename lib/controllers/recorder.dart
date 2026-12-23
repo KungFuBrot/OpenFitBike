@@ -53,7 +53,7 @@ class Recorder extends ChangeNotifier {
         start: DateTime.now(),
       );
       await _store.saveTour(tour);
-      stats = TrackStats();
+      stats = TrackStats(sport);
       track.clear();
       lastPoint = null;
       _tour = tour;

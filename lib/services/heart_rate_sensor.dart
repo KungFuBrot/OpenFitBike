@@ -1,0 +1,346 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:universal_ble/universal_ble.dart';
+
+import '../models.dart';
+
+enum SensorState { off, searching, connecting, connected }
+
+class FoundSensor {
+  const FoundSensor(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+/// A live heart rate sensor.
+abstract class HeartRateSensor {
+  Stream<SensorState> get states;
+  SensorState get state;
+
+  /// Name of the chosen sensor, null when none is chosen.
+  String? get name;
+  Stream<HealthSample> get samples;
+
+  /// Reconnects to the sensor chosen last time, if there is one.
+  Future<void> restore();
+
+  /// Looks for sensors in range. Throws a [SensorException] when Bluetooth
+  /// cannot be used.
+  Stream<List<FoundSensor>> search();
+  Future<void> choose(FoundSensor sensor);
+  Future<void> forget();
+}
+
+class SensorException implements Exception {
+  const SensorException(this.message);
+  final String message;
+}
+
+/// Reads the heart rate out of a Heart Rate Measurement packet. Returns null
+/// when the packet holds no usable value.
+int? parseHeartRate(Uint8List data) {
+  if (data.length < 2) return null;
+  final flags = data[0];
+  final wide = flags & 0x01 != 0;
+  if (wide && data.length < 3) return null;
+  // Bit 2: the sensor detects skin contact. Bit 1: it has contact.
+  if (flags & 0x04 != 0 && flags & 0x02 == 0) return null;
+  final bpm = wide ? data[1] | data[2] << 8 : data[1];
+  return bpm < 25 || bpm > 250 ? null : bpm;
+}
+
+/// Any band or strap with the standard Bluetooth heart rate profile. The
+/// Fitbit Air is one while "Share heart rate" is on in Google Health.
+class BluetoothHeartRateSensor implements HeartRateSensor {
+  static const _service = '0000180d-0000-1000-8000-00805f9b34fb';
+  static const _measurement = '00002a37-0000-1000-8000-00805f9b34fb';
+  static const _idKey = 'sensor.id';
+  static const _nameKey = 'sensor.name';
+  static const _scanTime = Duration(seconds: 20);
+  static const _retryPause = Duration(seconds: 20);
+
+  /// Without a packet for this long the link counts as dead.
+  static const _silence = Duration(seconds: 20);
+
+  final _states = StreamController<SensorState>.broadcast();
+  final _samples = StreamController<HealthSample>.broadcast();
+  SensorState _state = SensorState.off;
+  FoundSensor? _chosen;
+
+  /// Goes up whenever another sensor is chosen, which ends older loops.
+  int _generation = 0;
+
+  @override
+  Stream<SensorState> get states => _states.stream;
+  @override
+  SensorState get state => _state;
+  @override
+  String? get name => _chosen?.name;
+  @override
+  Stream<HealthSample> get samples => _samples.stream;
+
+  void _set(SensorState state) {
+    if (_state == state) return;
+    _state = state;
+    _states.add(state);
+  }
+
+  @override
+  Future<void> restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(_idKey);
+    if (id == null) return;
+    // No permission dialog at app start: without the permission the user picks
+    // the sensor again.
+    if (!await UniversalBle.hasPermissions()) return;
+    _chosen = FoundSensor(id, prefs.getString(_nameKey) ?? 'Pulssensor');
+    unawaited(_keepConnected(++_generation));
+  }
+
+  @override
+  Stream<List<FoundSensor>> search() {
+    StreamSubscription<FoundSensor>? scan;
+    var cancelled = false;
+    late final StreamController<List<FoundSensor>> out;
+    out = StreamController(
+      onListen: () async {
+        try {
+          await _prepare();
+          if (cancelled) return;
+          // End the connection loop, because it scans too.
+          if (_state != SensorState.connected) _generation++;
+          final found = <String, FoundSensor>{};
+          out.add(const []);
+          scan = _scan(const Duration(seconds: 60)).listen(
+            (device) {
+              found[device.id] = device;
+              out.add(found.values.toList());
+            },
+            onError: out.addError,
+            onDone: out.close,
+          );
+        } catch (e) {
+          out.addError(e);
+          unawaited(out.close());
+        }
+      },
+      onCancel: () async {
+        cancelled = true;
+        await scan?.cancel();
+        // Closed without a choice: go back to the sensor used before.
+        if (_chosen != null && _state != SensorState.connected) {
+          unawaited(_keepConnected(++_generation));
+        }
+      },
+    );
+    return out.stream;
+  }
+
+  Future<void> _prepare() async {
+    try {
+      await UniversalBle.requestPermissions();
+    } catch (_) {
+      throw const SensorException(
+        'Ohne die Berechtigung „Geräte in der Nähe“ findet die App keinen Sensor.',
+      );
+    }
+    final availability = await UniversalBle.getBluetoothAvailabilityState();
+    if (availability == AvailabilityState.unsupported) {
+      throw const SensorException('Dieses Gerät hat kein Bluetooth LE.');
+    }
+    if (availability == AvailabilityState.poweredOff) {
+      throw const SensorException('Bluetooth ist ausgeschaltet.');
+    }
+  }
+
+  /// Ends the running scan. Only one can run at a time.
+  Future<void> Function()? _endScan;
+
+  Stream<FoundSensor> _scan(Duration time) {
+    StreamSubscription<BleDevice>? listener;
+    Timer? timer;
+    var ended = false;
+    late final StreamController<FoundSensor> out;
+
+    Future<void> stop() async {
+      try {
+        await UniversalBle.stopScan();
+      } catch (_) {
+        // No scan was running.
+      }
+    }
+
+    Future<void> end() async {
+      if (ended) return;
+      ended = true;
+      timer?.cancel();
+      await listener?.cancel();
+      await stop();
+      unawaited(out.close());
+    }
+
+    out = StreamController(
+      onListen: () async {
+        await _endScan?.call();
+        if (ended) return;
+        _endScan = end;
+        listener = UniversalBle.scanStream.listen((device) {
+          final name = device.name?.trim() ?? '';
+          if (ended) return;
+          out.add(
+            FoundSensor(device.deviceId, name.isEmpty ? 'Pulssensor' : name),
+          );
+        });
+        timer = Timer(time, end);
+        try {
+          await UniversalBle.startScan(
+            scanFilter: ScanFilter(withServices: [_service]),
+          );
+          // Cancelled while the scan was starting.
+          if (ended) await stop();
+        } catch (_) {
+          if (ended) return;
+          out.addError(
+            const SensorException('Die Bluetooth-Suche ist fehlgeschlagen.'),
+          );
+          await end();
+        }
+      },
+      onCancel: end,
+    );
+    return out.stream;
+  }
+
+  @override
+  Future<void> choose(FoundSensor sensor) async {
+    final generation = ++_generation;
+    final old = _chosen;
+    if (old != null && old.id != sensor.id) await _disconnect(old.id);
+    _chosen = sensor;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_idKey, sensor.id);
+    await prefs.setString(_nameKey, sensor.name);
+    unawaited(_keepConnected(generation));
+  }
+
+  @override
+  Future<void> forget() async {
+    _generation++;
+    final old = _chosen;
+    _chosen = null;
+    _set(SensorState.off);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_idKey);
+    await prefs.remove(_nameKey);
+    if (old != null) await _disconnect(old.id);
+  }
+
+  Future<void> _disconnect(String id) async {
+    try {
+      await UniversalBle.disconnect(id);
+    } catch (_) {
+      // It was not connected.
+    }
+  }
+
+  /// Connects, and connects again after every loss, until another sensor is
+  /// chosen or this one is forgotten.
+  Future<void> _keepConnected(int generation) async {
+    bool current() => generation == _generation;
+    while (current()) {
+      var sensor = _chosen!;
+      try {
+        _set(SensorState.connecting);
+        try {
+          await UniversalBle.connect(
+            sensor.id,
+            timeout: const Duration(seconds: 12),
+          );
+        } catch (_) {
+          if (!current()) return;
+          // Bands change their Bluetooth address from time to time. Look for
+          // the same name again.
+          _set(SensorState.searching);
+          FoundSensor? again;
+          await for (final found in _scan(_scanTime)) {
+            if (!current()) return;
+            if (found.id == sensor.id || found.name == sensor.name) {
+              again = found;
+              break;
+            }
+          }
+          if (again == null) throw const SensorException('nicht gefunden');
+          _set(SensorState.connecting);
+          sensor = _chosen = again;
+          await UniversalBle.connect(
+            sensor.id,
+            timeout: const Duration(seconds: 20),
+          );
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_idKey, sensor.id);
+        }
+        if (!current()) return;
+        await _receive(sensor, current);
+      } catch (_) {
+        // Out of range, sharing switched off or Bluetooth off. Try again.
+      }
+      if (!current()) return;
+      await _disconnect(sensor.id);
+      _set(SensorState.searching);
+      await Future<void>.delayed(_retryPause);
+    }
+  }
+
+  /// Passes on heart rate packets until the link breaks.
+  Future<void> _receive(FoundSensor sensor, bool Function() current) async {
+    final lost = Completer<void>();
+    void lose() {
+      if (!lost.isCompleted) lost.complete();
+    }
+
+    Timer? silence;
+    void expectPacket() {
+      silence?.cancel();
+      silence = Timer(_silence, lose);
+    }
+
+    final connection = UniversalBle.connectionStream(sensor.id).listen((on) {
+      if (!on) lose();
+    });
+    final values =
+        UniversalBle.characteristicValueStream(sensor.id, _measurement).listen((
+          data,
+        ) {
+          expectPacket();
+          final bpm = parseHeartRate(data);
+          if (bpm == null || !current()) return;
+          _set(SensorState.connected);
+          _samples.add(
+            HealthSample(
+              kind: HealthKind.heartRate,
+              time: DateTime.now(),
+              value: bpm.toDouble(),
+              source: bluetoothSource,
+            ),
+          );
+        });
+    try {
+      await UniversalBle.discoverServices(sensor.id);
+      await UniversalBle.subscribeNotifications(
+        sensor.id,
+        _service,
+        _measurement,
+        // The first time, Android may show a pairing dialog here.
+        timeout: const Duration(seconds: 45),
+      );
+      expectPacket();
+      await lost.future;
+    } finally {
+      silence?.cancel();
+      await connection.cancel();
+      await values.cancel();
+    }
+  }
+}

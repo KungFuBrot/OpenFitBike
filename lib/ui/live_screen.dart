@@ -1,0 +1,264 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../controllers/live_controller.dart';
+import '../models.dart';
+import '../services.dart';
+import '../services/health_source.dart';
+import '../services/heart_rate_sensor.dart';
+import 'chart.dart';
+import 'format.dart';
+import 'sensor_sheet.dart';
+import 'stat_grid.dart';
+
+/// Current health data.
+class LiveScreen extends StatefulWidget {
+  const LiveScreen({super.key});
+
+  @override
+  State<LiveScreen> createState() => _LiveScreenState();
+}
+
+class _LiveScreenState extends State<LiveScreen> {
+  late final _live = Services.of(context).live;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keeps "12 seconds ago" up to date between two measurements.
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (TickerMode.valuesOf(context).enabled) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Gesundheit live')),
+    body: ListenableBuilder(
+      listenable: _live,
+      builder: (context, _) => RefreshIndicator(
+        onRefresh: _live.refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _HeartRateCard(_live),
+            const SizedBox(height: 12),
+            _SensorCard(_live),
+            const SizedBox(height: 12),
+            _HealthConnectCard(_live),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _HeartRateCard extends StatelessWidget {
+  const _HeartRateCard(this.live);
+  final LiveController live;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final heart = live.heartRate;
+    final history = live.heartHistory;
+    final age = heart == null ? null : DateTime.now().difference(heart.time);
+    final isLive = age != null && age <= LiveController.live;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Icon(
+                  Icons.favorite,
+                  size: 28,
+                  color: isLive
+                      ? ChartColors.heartRate(context)
+                      : theme.colorScheme.outline,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  heart == null ? '–' : '${heart.value.round()}',
+                  style: theme.textTheme.displayLarge,
+                ),
+                const SizedBox(width: 8),
+                Text('bpm', style: theme.textTheme.titleMedium),
+              ],
+            ),
+            Text(
+              heart == null
+                  ? 'Noch kein Puls. Verbinde den Fitbit Air oder erlaube '
+                        'den Zugriff auf Health Connect.'
+                  : isLive
+                  ? 'Live, ${_source(heart)}'
+                  : 'Gemessen ${formatAge(age!)}, ${_source(heart)}',
+            ),
+            if (history.length > 1) ...[
+              const SizedBox(height: 16),
+              Text('Letzte Stunde', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              LineChart(
+                label: 'Puls der letzten Stunde',
+                color: ChartColors.heartRate(context),
+                points: thinOut([
+                  for (final s in history)
+                    ChartPoint(s.time.millisecondsSinceEpoch / 1000, s.value),
+                ]),
+                formatX: (x) => formatTime(
+                  DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
+                ),
+                formatY: (y) => '${y.round()} bpm',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _source(HealthSample s) =>
+      s.source == bluetoothSource ? 'über Bluetooth' : 'aus ${s.source}';
+}
+
+class _SensorCard extends StatelessWidget {
+  const _SensorCard(this.live);
+  final LiveController live;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = live.sensorName;
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          live.sensorState == SensorState.connected
+              ? Icons.bluetooth_connected
+              : Icons.bluetooth,
+        ),
+        title: Text(name ?? 'Live-Puls über Bluetooth'),
+        subtitle: Text(switch (live.sensorState) {
+          SensorState.off when name == null => 'Kein Sensor verbunden',
+          SensorState.off => 'Nicht verbunden',
+          SensorState.searching => 'Nicht in Reichweite. Die App sucht weiter.',
+          SensorState.connecting => 'Verbindet …',
+          SensorState.connected => 'Verbunden',
+        }),
+        trailing: name == null
+            ? FilledButton(
+                onPressed: () => showSensorSheet(context),
+                child: const Text('Verbinden'),
+              )
+            : TextButton(
+                onPressed: Services.of(context).sensor.forget,
+                child: const Text('Trennen'),
+              ),
+      ),
+    );
+  }
+}
+
+class _HealthConnectCard extends StatelessWidget {
+  const _HealthConnectCard(this.live);
+  final LiveController live;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final lastRead = live.lastRead;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Health Connect',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                if (live.access == HealthAccess.granted)
+                  IconButton(
+                    tooltip: 'Jetzt neu lesen',
+                    onPressed: live.refresh,
+                    icon: const Icon(Icons.refresh),
+                  ),
+              ],
+            ),
+            ...switch (live.access) {
+              null => const [Text('Wird geprüft …')],
+              HealthAccess.unavailable => const [
+                Text('Auf diesem Gerät gibt es kein Health Connect.'),
+              ],
+              HealthAccess.needsInstall => [
+                const Text('Die App „Health Connect“ fehlt oder ist zu alt.'),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: live.install,
+                  child: const Text('Installieren'),
+                ),
+              ],
+              HealthAccess.notGranted => [
+                const Text(
+                  'Google Health legt die Daten des Fitbit Air in Health '
+                  'Connect ab. Erlaube der App, sie zu lesen.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: live.requestAccess,
+                  child: const Text('Zugriff erlauben'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Öffnet sich kein Dialog? Dann erlaube den Zugriff in den '
+                  'Android-Einstellungen unter Health Connect.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              HealthAccess.granted => [
+                Text(
+                  live.readFailed
+                      ? 'Lesen fehlgeschlagen. Die App versucht es gleich '
+                            'noch einmal.'
+                      : lastRead == null
+                      ? 'Wird gelesen …'
+                      : 'Gelesen ${formatAge(DateTime.now().difference(lastRead))}. '
+                            'Neue Werte kommen, sobald Google Health das '
+                            'Armband synchronisiert.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                if (live.values.isEmpty)
+                  const Text('Noch keine Werte vorhanden.')
+                else
+                  StatGrid(columns: 2, [
+                    for (final kind in HealthKind.values)
+                      if (live.values[kind] case final s?)
+                        Stat(
+                          kind.isAmount ? '${kind.label} heute' : kind.label,
+                          '${formatNumber(s.value)} ${kind.unit}'.trim(),
+                          note: formatAge(DateTime.now().difference(s.time)),
+                        ),
+                  ]),
+              ],
+            },
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,23 @@
+/// Addresses and limits of the public services. Everything that talks to the
+/// internet is listed here, so a service can be swapped in one place.
+library;
+
+const appVersion = '1.0.0';
+
+/// Identifies the app to the map and routing services, as their usage
+/// policies ask for.
+const userAgent = 'OpenFitBike/$appVersion';
+
+const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const mapAttribution = '© OpenStreetMap-Mitwirkende';
+
+final brouterUrl = Uri.parse('https://brouter.de/brouter');
+final photonUrl = Uri.parse('https://photon.komoot.io/api/');
+
+const networkTimeout = Duration(seconds: 25);
+
+/// Runs the app with simulated sensors: `--dart-define=DEMO=true`.
+const demoMode = bool.fromEnvironment('DEMO');
+
+/// Speed-up of the simulated ride in demo mode.
+const demoSpeed = int.fromEnvironment('DEMO_SPEED', defaultValue: 1);

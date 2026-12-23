@@ -1,0 +1,277 @@
+import 'dart:async';
+
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controllers/live_controller.dart';
+import '../models.dart';
+import '../services.dart';
+import 'format.dart';
+import 'navigation_screen.dart';
+import 'ride_map.dart';
+import 'screen_on.dart';
+import 'stat_grid.dart';
+import 'tour_screen.dart';
+
+void showProblem(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+
+/// The heart rate for the ride screens, null when it is not live.
+int? liveHeartRate(LiveController live) {
+  final heart = live.heartRate;
+  if (heart == null) return null;
+  final age = DateTime.now().difference(heart.time);
+  return age <= LiveController.live ? heart.value.round() : null;
+}
+
+/// Asks what to do with the running tour. Returns true when it has ended.
+Future<bool> confirmStop(BuildContext context) async {
+  final recorder = Services.of(context).recorder;
+  final navigator = Navigator.of(context);
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Aufzeichnung beenden?'),
+      content: const Text('Die Tour wird unter „Touren“ gespeichert.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'discard'),
+          child: const Text('Verwerfen'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Weiterfahren'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, 'save'),
+          child: const Text('Speichern'),
+        ),
+      ],
+    ),
+  );
+  if (choice == 'save') {
+    final tour = await recorder.stop();
+    if (tour != null) {
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => TourScreen(tour.id)),
+        ),
+      );
+    }
+    return true;
+  }
+  if (choice == 'discard' && context.mounted) {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Tour wirklich verwerfen?'),
+        content: const Text('Die Aufzeichnung wird endgültig gelöscht.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Verwerfen'),
+          ),
+        ],
+      ),
+    );
+    if (sure ?? false) {
+      await recorder.discard();
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Start, stop and the running tour.
+class RideScreen extends StatefulWidget {
+  const RideScreen({super.key});
+
+  @override
+  State<RideScreen> createState() => _RideScreenState();
+}
+
+class _RideScreenState extends State<RideScreen> {
+  late final _services = Services.of(context);
+  late final _recorder = _services.recorder;
+  final _map = MapController();
+  bool _mapReady = false;
+  bool _follow = true;
+  bool _wasActive = false;
+  LatLng? _here;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_recorder.active && TickerMode.valuesOf(context).enabled) {
+        setState(() {});
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _recorder.addListener(_onRecorder);
+      _locate();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    _recorder.removeListener(_onRecorder);
+    _map.dispose();
+    super.dispose();
+  }
+
+  void _onRecorder() {
+    if (_recorder.active != _wasActive) {
+      _wasActive = _recorder.active;
+      // The display stays on while a tour is running.
+      keepScreenOn(_wasActive);
+      if (_wasActive) _follow = true;
+    }
+    final point = _recorder.lastPoint;
+    if (point == null) return;
+    _here = point.position;
+    if (_follow) _moveTo(point.position);
+  }
+
+  void _moveTo(LatLng position) {
+    if (!_mapReady) return;
+    _map.move(position, _map.camera.zoom < 13 ? 16 : _map.camera.zoom);
+  }
+
+  Future<void> _locate() async {
+    final here = (await _services.location.current())?.position;
+    if (here == null || !mounted) return;
+    setState(() => _here = here);
+    _moveTo(here);
+  }
+
+  Future<void> _start() async {
+    final problem = await _recorder.start();
+    if (problem != null && mounted) showProblem(context, problem);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Fahrt')),
+    body: ListenableBuilder(
+      listenable: Listenable.merge([
+        _recorder,
+        _services.live,
+        _services.navigation,
+      ]),
+      builder: (context, _) {
+        final tour = _recorder.tour;
+        return Column(
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  RideMap(
+                    controller: _map,
+                    track: [for (final p in _recorder.track) p.position],
+                    route: _services.navigation.route?.points ?? const [],
+                    position: _here,
+                    onReady: () {
+                      _mapReady = true;
+                      if (_here case final here?) _moveTo(here);
+                    },
+                    onMoved: () => _follow = false,
+                  ),
+                  Positioned(
+                    right: 12,
+                    bottom: 36,
+                    child: FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: 'Zu meiner Position',
+                      onPressed: () {
+                        _follow = true;
+                        _here == null || !_recorder.active
+                            ? _locate()
+                            : _moveTo(_here!);
+                      },
+                      child: const Icon(Icons.my_location),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  if (tour != null) _stats(tour) else _hint(context),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(56),
+                          ),
+                          onPressed: _recorder.busy
+                              ? null
+                              : tour == null
+                              ? _start
+                              : () => confirmStop(context),
+                          icon: Icon(
+                            tour == null ? Icons.play_arrow : Icons.stop,
+                          ),
+                          label: Text(tour == null ? 'Start' : 'Stopp'),
+                        ),
+                      ),
+                      if (_services.navigation.active) ...[
+                        const SizedBox(width: 12),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 56),
+                          ),
+                          onPressed: () => openNavigation(context),
+                          icon: const Icon(Icons.navigation),
+                          label: const Text('Navigation'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _hint(BuildContext context) => Text(
+    _services.live.sensorName == null
+        ? 'Zeichnet Strecke und Zeit auf. Für den Puls während der Fahrt '
+              'verbinde unter „Live“ den Sensor. Sonst kommen die '
+              'Gesundheitsdaten nach dem Synchronisieren dazu.'
+        : 'Zeichnet Strecke, Zeit und Puls auf.',
+    textAlign: TextAlign.center,
+  );
+
+  Widget _stats(Tour tour) {
+    final heart = liveHeartRate(_services.live);
+    final point = _recorder.lastPoint;
+    return StatGrid([
+      Stat('Zeit', formatDuration(DateTime.now().difference(tour.start))),
+      Stat('Strecke', formatDistance(_recorder.stats.distance)),
+      Stat('Puls', heart == null ? '–' : '$heart bpm'),
+      Stat('Tempo', point == null ? '–' : formatSpeed(point.speed ?? 0)),
+      Stat('Anstieg', '${_recorder.stats.ascent.round()} m'),
+      Stat(
+        'GPS',
+        point == null ? 'sucht …' : '± ${(point.accuracy ?? 0).round()} m',
+      ),
+    ]);
+  }
+}

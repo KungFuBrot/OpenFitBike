@@ -1,0 +1,102 @@
+import 'dart:async';
+
+import 'package:openfitbike/models.dart';
+import 'package:openfitbike/services/health_source.dart';
+import 'package:openfitbike/services/heart_rate_sensor.dart';
+import 'package:openfitbike/services/location_source.dart';
+
+final t0 = DateTime(2026, 6, 1, 10);
+DateTime at(num seconds) =>
+    t0.add(Duration(milliseconds: (seconds * 1000).round()));
+
+HealthSample heart(num seconds, double bpm, {String source = 'fitbit'}) =>
+    HealthSample(
+      kind: HealthKind.heartRate,
+      time: at(seconds),
+      value: bpm,
+      source: source,
+    );
+
+/// A point [metres] north of 52° N, 13° E.
+TrackPoint north(
+  num seconds,
+  double metres, {
+  double? elevation,
+  double? accuracy = 4,
+  double? speed,
+}) => TrackPoint(
+  time: at(seconds),
+  lat: 52 + metres / 111195.08,
+  lon: 13,
+  elevation: elevation,
+  accuracy: accuracy,
+  speed: speed,
+);
+
+class FakeLocation implements LocationSource {
+  final controller = StreamController<TrackPoint>.broadcast();
+  String? problem;
+
+  @override
+  Stream<TrackPoint> get positions => controller.stream;
+  @override
+  Future<String?> prepare() async => problem;
+  @override
+  Future<void> requestNotifications() async {}
+  @override
+  Future<TrackPoint?> current() async => null;
+}
+
+class FakeSensor implements HeartRateSensor {
+  final controller = StreamController<HealthSample>.broadcast();
+  @override
+  Stream<HealthSample> get samples => controller.stream;
+  @override
+  Stream<SensorState> get states => const Stream.empty();
+  @override
+  SensorState state = SensorState.off;
+  @override
+  String? name;
+  @override
+  Future<void> restore() async {}
+  @override
+  Stream<List<FoundSensor>> search() => const Stream.empty();
+  @override
+  Future<void> choose(FoundSensor sensor) async {}
+  @override
+  Future<void> forget() async {}
+}
+
+class FakeHealth implements HealthSource {
+  HealthAccess state = HealthAccess.granted;
+  List<HealthSample> samples = [];
+  bool fails = false;
+
+  @override
+  Future<HealthAccess> access() async => state;
+  @override
+  Future<HealthAccess> requestAccess() async => state;
+  @override
+  Future<void> install() async {}
+  @override
+  Future<List<HealthSample>> read(
+    Set<HealthKind> kinds,
+    DateTime from,
+    DateTime to, {
+    int? newest,
+  }) async {
+    if (fails) throw StateError('rate limit');
+    return [
+      for (final s in samples)
+        if (kinds.contains(s.kind) &&
+            !s.time.isAfter(to) &&
+            !(s.end ?? s.time).isBefore(from))
+          s,
+    ];
+  }
+}
+
+extension CopySample on HealthSample {
+  HealthSample copyAt(DateTime time) =>
+      HealthSample(kind: kind, time: time, value: value, source: source);
+}

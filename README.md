@@ -1,25 +1,45 @@
 # OpenFitBike
 
-Idea for an Android cycling app built with Flutter: route planning and tour recording like [Komoot](https://www.komoot.com/), health data through [Health Connect](https://developer.android.com/health-and-fitness/health-connect), and data from a Fitbit Air tracker.
+Android cycling app built with Flutter. It shows live health data, records rides with GPS and guides along bike routes. The app's texts are in German.
 
-**Status:** idea. No code yet.
+**Status:** first version. Tested with automated tests and simulated sensors, not yet on a phone with a real Fitbit Air.
 
-## Possible features
+## Features
 
-1. Record a ride with GPS: map, distance, speed, elevation.
-2. Show heart rate and other data from the Fitbit Air, read through Health Connect.
-3. Save rides to Health Connect (cycling session with route).
-4. Plan routes for bikes and follow them.
+- **Live:** heart rate over Bluetooth, plus resting heart rate, HRV, oxygen, breathing rate, steps and calories from Health Connect.
+- **Record:** GPS track and health data between start and stop, saved on the phone.
+- **Tours:** map, numbers and charts of every tour. Export and import as GPX or as a file with all data.
+- **Plan and navigate:** route from start to destination, with or without a preference for cycle paths, and turn-by-turn guidance.
 
-## Building blocks
+## Fitbit Air
 
-- Fitbit Air: a native Android app can access its data through Health Connect. A Flutter app gets there through a plugin.
-- [health](https://pub.dev/packages/health) package: Health Connect access, including workout routes.
-- Health Connect types: exercise session (biking), route, heart rate, speed, distance, power, cadence.
-- Map and routing: not chosen. Open data from OpenStreetMap is the natural candidate.
+Health data takes two ways into the app:
 
-## Open questions
+| Way | When it arrives | Set up |
+|---|---|---|
+| Bluetooth heart rate | live, every second | Google Health: Connections → Fitbit Air → Share heart rate. Then "Verbinden" in the app. |
+| Health Connect | after Google Health has synced the band | "Zugriff erlauben" in the app |
 
-- **Live heart rate:** does the Fitbit Air data reach Health Connect during a ride, or only after syncing? Test this first, because it decides what the ride screen can show.
-- Which routing service and offline maps?
-- Record only first, and add route planning later?
+A tour gets its missing health data from Health Connect later, when the band has synced.
+
+## Build
+
+Needs Flutter 3.50 and an Android phone with Android 9 or newer.
+
+```sh
+flutter build apk --release --target-platform android-arm64
+flutter install
+```
+
+Try it in a browser with simulated sensors:
+
+```sh
+flutter run -d chrome --dart-define=DEMO=true
+```
+
+## Next
+
+- Hiking
+- Evaluation of the health data
+
+How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [BRouter](https://brouter.de) and [Photon](https://photon.komoot.io).

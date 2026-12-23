@@ -1,0 +1,149 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/tour_store.dart';
+import '../logic/stats.dart';
+import '../models.dart';
+import '../services/heart_rate_sensor.dart';
+import '../services/location_source.dart';
+import 'tour_library.dart';
+
+/// Records a tour between start and stop: GPS track and live heart rate.
+/// Everything is saved every few seconds, so a crash costs very little.
+class Recorder extends ChangeNotifier {
+  Recorder(this._store, this._library, this._location, this._sensor);
+
+  final TourStore _store;
+  final TourLibrary _library;
+  final LocationSource _location;
+  final HeartRateSensor _sensor;
+
+  static const _saveEvery = Duration(seconds: 5);
+
+  Tour? _tour;
+  bool _busy = false;
+  TrackStats stats = TrackStats();
+  final track = <TrackPoint>[];
+  TrackPoint? lastPoint;
+  StreamSubscription<TrackPoint>? _positions;
+  StreamSubscription<HealthSample>? _heartRate;
+  Timer? _saveTimer;
+  var _unsavedTrack = <TrackPoint>[];
+  var _unsavedHealth = <HealthSample>[];
+  Future<void> _saving = Future.value();
+
+  Tour? get tour => _tour;
+  bool get active => _tour != null;
+  bool get busy => _busy;
+
+  /// Starts a tour. Returns null when it runs, otherwise what is wrong.
+  Future<String?> start({Sport sport = Sport.cycling, String? name}) async {
+    if (active || _busy) return null;
+    _busy = true;
+    notifyListeners();
+    try {
+      final problem = await _location.prepare();
+      if (problem != null) return problem;
+      await _location.requestNotifications();
+      final tour = Tour(
+        id: newId(),
+        name: name ?? sport.tourLabel,
+        sport: sport,
+        start: DateTime.now(),
+      );
+      await _store.saveTour(tour);
+      stats = TrackStats();
+      track.clear();
+      lastPoint = null;
+      _tour = tour;
+      _positions = _location.positions.listen(_onPosition);
+      _heartRate = _sensor.samples.listen(_unsavedHealthAdd);
+      _saveTimer = Timer.periodic(_saveEvery, (_) => _save());
+      return null;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  void _unsavedHealthAdd(HealthSample s) => _unsavedHealth.add(s);
+
+  void _onPosition(TrackPoint p) {
+    final start = _tour?.start;
+    // The first fix can be an old one from before the start.
+    if (start == null || p.time.isBefore(start)) return;
+    lastPoint = p;
+    track.add(p);
+    _unsavedTrack.add(p);
+    stats.add(p);
+    notifyListeners();
+  }
+
+  Future<void> _save() => _saving = _saving.then((_) async {
+    final id = _tour?.id;
+    if (id == null || (_unsavedTrack.isEmpty && _unsavedHealth.isEmpty)) return;
+    final points = _unsavedTrack;
+    final samples = _unsavedHealth;
+    _unsavedTrack = [];
+    _unsavedHealth = [];
+    try {
+      await _store.append(id, track: points, health: samples);
+    } catch (_) {
+      // Keep them for the next try.
+      _unsavedTrack = [...points, ..._unsavedTrack];
+      _unsavedHealth = [...samples, ..._unsavedHealth];
+    }
+  });
+
+  Future<void> _endSensors() async {
+    _saveTimer?.cancel();
+    await _positions?.cancel();
+    await _heartRate?.cancel();
+    _positions = null;
+    _heartRate = null;
+  }
+
+  /// Ends the tour, saves it and adds what Health Connect already has.
+  Future<Tour?> stop() async {
+    final tour = _tour;
+    if (tour == null || _busy) return null;
+    _busy = true;
+    notifyListeners();
+    try {
+      await _endSensors();
+      await _save();
+      final data = await _store.load(tour.id);
+      final finished = summarize(
+        tour.copyWith(end: DateTime.now()),
+        data?.track ?? const [],
+        data?.health ?? const [],
+      );
+      await _store.saveTour(finished);
+      _tour = null;
+      await _library.reload();
+      return (await _library.refreshHealth(tour.id))?.tour ?? finished;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> discard() async {
+    final tour = _tour;
+    if (tour == null || _busy) return;
+    _busy = true;
+    try {
+      await _endSensors();
+      await _saving;
+      _tour = null;
+      _unsavedTrack = [];
+      _unsavedHealth = [];
+      await _store.deleteTour(tour.id);
+      await _library.reload();
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+}

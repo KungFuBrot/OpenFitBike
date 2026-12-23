@@ -1,0 +1,342 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:xml/xml.dart';
+
+import '../logic/stats.dart';
+import '../models.dart';
+import 'tour_store.dart';
+
+enum ExportFormat {
+  json('OpenFitBike (alles)', 'json', 'application/json'),
+  gpx('GPX (Track und Puls)', 'gpx', 'application/gpx+xml');
+
+  const ExportFormat(this.label, this.extension, this.mimeType);
+  final String label;
+  final String extension;
+  final String mimeType;
+}
+
+/// Reads and writes tour files.
+///
+/// JSON is the app's own format and keeps everything. GPX is for other apps
+/// and carries the track with elevation and heart rate.
+abstract final class TourFiles {
+  static const _format = 'openfitbike';
+  static const _version = 1;
+  static const _gpx = 'http://www.topografix.com/GPX/1/1';
+  static const _tpx = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v1';
+
+  static Uint8List encode(List<TourData> tours, ExportFormat format) =>
+      utf8.encode(switch (format) {
+        ExportFormat.json => toJson(tours),
+        ExportFormat.gpx => toGpx(tours),
+      });
+
+  static String fileName(List<TourData> tours, ExportFormat format) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    if (tours.length != 1) {
+      return 'openfitbike-touren.${format.extension}';
+    }
+    final t = tours.single.tour.start;
+    return 'openfitbike-${t.year}-${two(t.month)}-${two(t.day)}'
+        '-${two(t.hour)}${two(t.minute)}.${format.extension}';
+  }
+
+  static String toJson(List<TourData> tours) => jsonEncode({
+    'format': _format,
+    'version': _version,
+    'tours': [
+      for (final data in tours)
+        {
+          'id': data.tour.id,
+          'name': data.tour.name,
+          'sport': data.tour.sport.name,
+          'start': data.tour.start.toUtc().toIso8601String(),
+          'end': data.tour.end?.toUtc().toIso8601String(),
+          'trackColumns': [
+            'timeMs',
+            'lat',
+            'lon',
+            'elevation',
+            'speed',
+            'accuracy',
+          ],
+          'track': [
+            for (final p in data.track)
+              [
+                p.time.millisecondsSinceEpoch,
+                p.lat,
+                p.lon,
+                p.elevation,
+                p.speed,
+                p.accuracy,
+              ],
+          ],
+          'healthColumns': ['kind', 'timeMs', 'endMs', 'value', 'source'],
+          'health': [
+            for (final s in data.health)
+              [
+                s.kind.name,
+                s.time.millisecondsSinceEpoch,
+                s.end?.millisecondsSinceEpoch,
+                s.value,
+                s.source,
+              ],
+          ],
+        },
+    ],
+  });
+
+  static String toGpx(List<TourData> tours) {
+    final xml = XmlBuilder();
+    xml.processing('xml', 'version="1.0" encoding="UTF-8"');
+    xml.element(
+      'gpx',
+      attributes: {
+        'version': '1.1',
+        'creator': 'OpenFitBike',
+        'xmlns': _gpx,
+        'xmlns:gpxtpx': _tpx,
+      },
+      nest: () {
+        for (final data in tours) {
+          final heart = mergeHeartRate(data.health);
+          var next = 0;
+          xml.element(
+            'trk',
+            nest: () {
+              xml.element('name', nest: data.tour.name);
+              xml.element('type', nest: data.tour.sport.name);
+              xml.element(
+                'trkseg',
+                nest: () {
+                  for (final p in data.track) {
+                    while (next + 1 < heart.length &&
+                        _gap(heart[next + 1], p) <= _gap(heart[next], p)) {
+                      next++;
+                    }
+                    final hr = heart.isNotEmpty && _gap(heart[next], p) <= 15000
+                        ? heart[next].value.round()
+                        : null;
+                    xml.element(
+                      'trkpt',
+                      attributes: {
+                        'lat': p.lat.toStringAsFixed(7),
+                        'lon': p.lon.toStringAsFixed(7),
+                      },
+                      nest: () {
+                        if (p.elevation case final e?) {
+                          xml.element('ele', nest: e.toStringAsFixed(1));
+                        }
+                        xml.element(
+                          'time',
+                          nest: p.time.toUtc().toIso8601String(),
+                        );
+                        if (hr != null) {
+                          xml.element(
+                            'extensions',
+                            nest: () => xml.element(
+                              'gpxtpx:TrackPointExtension',
+                              nest: () => xml.element('gpxtpx:hr', nest: '$hr'),
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  }
+                },
+              );
+            },
+          );
+        }
+      },
+    );
+    return xml.buildDocument().toXmlString(pretty: true, indent: ' ');
+  }
+
+  static int _gap(HealthSample s, TrackPoint p) =>
+      s.time.difference(p.time).inMilliseconds.abs();
+
+  /// Reads a file in either format. Throws a [FormatException] with a message
+  /// for the user when it is not usable.
+  static List<TourData> decode(Uint8List bytes, {String fileName = ''}) {
+    final String text;
+    try {
+      text = utf8.decode(bytes).replaceFirst('\uFEFF', '').trimLeft();
+    } on FormatException {
+      throw const FormatException('Die Datei ist keine Textdatei.');
+    }
+    final tours = text.startsWith('<')
+        ? _fromGpx(text, fileName)
+        : text.startsWith('{')
+        ? _fromJson(text)
+        : throw const FormatException(
+            'Unbekanntes Format. Möglich sind GPX und OpenFitBike-JSON.',
+          );
+    if (tours.isEmpty) {
+      throw const FormatException('Die Datei enthält keine Tour.');
+    }
+    return tours;
+  }
+
+  static List<TourData> _fromJson(String text) {
+    try {
+      final json = jsonDecode(text) as Map<String, dynamic>;
+      if (json['format'] != _format) {
+        throw const FormatException('Das ist keine OpenFitBike-Datei.');
+      }
+      if ((json['version'] as int) > _version) {
+        throw const FormatException(
+          'Die Datei stammt aus einer neueren App-Version.',
+        );
+      }
+      DateTime ms(Object? v) => DateTime.fromMillisecondsSinceEpoch(v as int);
+      double? number(Object? v) => (v as num?)?.toDouble();
+      final result = <TourData>[];
+      for (final t in json['tours'] as List) {
+        final track = [
+          for (final p in t['track'] as List)
+            TrackPoint(
+              time: ms(p[0]),
+              lat: number(p[1])!,
+              lon: number(p[2])!,
+              elevation: number(p[3]),
+              speed: number(p[4]),
+              accuracy: number(p[5]),
+            ),
+        ];
+        final health = [
+          for (final s in t['health'] as List)
+            if (HealthKind.parse(s[0] as String) case final kind?)
+              HealthSample(
+                kind: kind,
+                time: ms(s[1]),
+                end: s[2] == null ? null : ms(s[2]),
+                value: number(s[3])!,
+                source: s[4] as String,
+              ),
+        ];
+        final start = DateTime.parse(t['start'] as String).toLocal();
+        final end = t['end'] == null
+            ? (track.isEmpty ? start : track.last.time)
+            : DateTime.parse(t['end'] as String).toLocal();
+        final tour = Tour(
+          id: t['id'] as String,
+          name: t['name'] as String,
+          sport: Sport.parse(t['sport'] as String?),
+          start: start,
+          end: end,
+        );
+        result.add(TourData(summarize(tour, track, health), track, health));
+      }
+      return result;
+    } on FormatException catch (e) {
+      // jsonDecode reports the position in the file, which helps nobody here.
+      if (e.source == null) rethrow;
+      throw const FormatException('Die Datei ist beschädigt.');
+    } on TypeError {
+      throw const FormatException('Die Datei ist beschädigt.');
+    } on RangeError {
+      throw const FormatException('Die Datei ist beschädigt.');
+    }
+  }
+
+  static List<TourData> _fromGpx(String text, String fileName) {
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(text);
+    } on XmlException {
+      throw const FormatException('Die GPX-Datei ist beschädigt.');
+    }
+    // Other apps use different prefixes, so only the local names are compared.
+    Iterable<XmlElement> all(XmlNode node, String name) =>
+        node.descendantElements.where((e) => e.name.local == name);
+    String? child(XmlElement e, String name) => e.childElements
+        .where((c) => c.name.local == name)
+        .firstOrNull
+        ?.innerText
+        .trim();
+
+    if (doc.rootElement.name.local != 'gpx') {
+      throw const FormatException('Das ist keine GPX-Datei.');
+    }
+    final result = <TourData>[];
+    var untimed = false;
+    for (final trk in all(doc, 'trk')) {
+      final track = <TrackPoint>[];
+      final health = <HealthSample>[];
+      for (final p in all(trk, 'trkpt')) {
+        final time = DateTime.tryParse(child(p, 'time') ?? '')?.toLocal();
+        final lat = double.tryParse(p.getAttribute('lat') ?? '');
+        final lon = double.tryParse(p.getAttribute('lon') ?? '');
+        if (time == null || lat == null || lon == null) {
+          untimed = true;
+          continue;
+        }
+        track.add(
+          TrackPoint(
+            time: time,
+            lat: lat,
+            lon: lon,
+            elevation: double.tryParse(child(p, 'ele') ?? ''),
+          ),
+        );
+        final hr = double.tryParse(all(p, 'hr').firstOrNull?.innerText ?? '');
+        if (hr != null && hr > 0) {
+          health.add(
+            HealthSample(
+              kind: HealthKind.heartRate,
+              time: time,
+              value: hr,
+              source: 'gpx',
+            ),
+          );
+        }
+      }
+      if (track.isEmpty) continue;
+      track.sort((a, b) => a.time.compareTo(b.time));
+      final type = child(trk, 'type')?.toLowerCase() ?? '';
+      final name = child(trk, 'name') ?? '';
+      final tour = Tour(
+        id: newId(),
+        name: name.isNotEmpty
+            ? name
+            : fileName.isNotEmpty
+            ? fileName.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '')
+            : 'Importierte Tour',
+        sport: type.contains('hik') || type.contains('walk')
+            ? Sport.hiking
+            : Sport.cycling,
+        start: track.first.time,
+        end: track.last.time,
+      );
+      result.add(TourData(summarize(tour, track, health), track, health));
+    }
+    if (result.isEmpty && untimed) {
+      throw const FormatException(
+        'Die GPX-Datei enthält keine Zeitstempel. '
+        'Es können nur gefahrene Touren importiert werden.',
+      );
+    }
+    return result;
+  }
+}
+
+/// Saves imported tours and skips those that are already there.
+Future<({int added, int skipped})> importTours(
+  TourStore store,
+  List<TourData> tours,
+) async {
+  final existing = await store.tours();
+  final ids = {for (final t in existing) t.id};
+  int second(Tour t) => t.start.millisecondsSinceEpoch ~/ 1000;
+  final starts = {for (final t in existing) second(t)};
+  var added = 0;
+  for (final data in tours) {
+    if (!ids.add(data.tour.id) || !starts.add(second(data.tour))) continue;
+    await store.insert(data);
+    added++;
+  }
+  return (added: added, skipped: tours.length - added);
+}

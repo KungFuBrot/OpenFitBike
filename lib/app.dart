@@ -1,0 +1,128 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'config.dart';
+import 'services.dart';
+import 'ui/live_screen.dart';
+import 'ui/plan_screen.dart';
+import 'ui/ride_screen.dart';
+import 'ui/tours_screen.dart';
+
+class OpenFitBikeApp extends StatelessWidget {
+  const OpenFitBikeApp({super.key, required this.services});
+  final AppServices services;
+
+  @override
+  Widget build(BuildContext context) => Services(
+    services: services,
+    child: MaterialApp(
+      title: 'OpenFitBike',
+      debugShowCheckedModeBanner: false,
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      builder: (context, child) => demoMode
+          ? Banner(
+              message: 'DEMO',
+              location: BannerLocation.bottomEnd,
+              child: child!,
+            )
+          : child!,
+      home: const Home(),
+    ),
+  );
+
+  static ThemeData _theme(Brightness brightness) => ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xFF00695C),
+      brightness: brightness,
+    ),
+  );
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> with WidgetsBindingObserver {
+  int _tab = 0;
+  late final AppServices _services = Services.of(context);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // The services come from the widget tree, which is ready after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    _services.live.resume();
+    unawaited(_services.sensor.restore());
+    final recovered = await _services.library.recover();
+    await _services.library.reload();
+    if (recovered > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Die App wurde während einer Aufzeichnung beendet. '
+            'Die Tour ist bis dahin gespeichert.',
+          ),
+        ),
+      );
+    }
+    await _services.library.refreshRecent();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _services.live.resume();
+    } else if (state == AppLifecycleState.paused) {
+      _services.live.pause();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: IndexedStack(
+      index: _tab,
+      children: const [LiveScreen(), RideScreen(), PlanScreen(), ToursScreen()],
+    ),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: _tab,
+      onDestinationSelected: (i) => setState(() => _tab = i),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.favorite_outline),
+          selectedIcon: Icon(Icons.favorite),
+          label: 'Live',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.directions_bike_outlined),
+          selectedIcon: Icon(Icons.directions_bike),
+          label: 'Fahrt',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.map_outlined),
+          selectedIcon: Icon(Icons.map),
+          label: 'Planen',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.history),
+          selectedIcon: Icon(Icons.history),
+          label: 'Touren',
+        ),
+      ],
+    ),
+  );
+}

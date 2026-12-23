@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">Datenschutz</string>
+    <string name="privacy_text">OpenFitBike liest Puls, Ruhepuls, Herzfrequenzvariabilität, Sauerstoffsättigung, Atemfrequenz, Schritte und Kalorien aus Health Connect, um sie anzuzeigen und mit deinen aufgezeichneten Touren zu speichern.\n\nDie App schreibt nichts in Health Connect. Gesundheitsdaten und aufgezeichnete Touren bleiben auf diesem Gerät. Sie verlassen es nur, wenn du eine Tour selbst exportierst.\n\nFür Karte, Ortssuche und Routenplanung fragt die App Internetdienste ab (OpenStreetMap, Photon, BRouter). Diese erhalten den Kartenausschnitt, den Suchtext und die Punkte der geplanten Route, aber keine Gesundheitsdaten.</string>
+</resources>

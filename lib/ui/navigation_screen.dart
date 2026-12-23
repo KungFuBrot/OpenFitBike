@@ -1,0 +1,288 @@
+import 'dart:async';
+
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models.dart';
+import '../services.dart';
+import 'format.dart';
+import 'ride_map.dart';
+import 'ride_screen.dart';
+import 'screen_on.dart';
+import 'stat_grid.dart';
+
+Future<void> openNavigation(BuildContext context) => Navigator.of(context)
+    .push(MaterialPageRoute<void>(builder: (_) => const NavigationScreen()));
+
+IconData turnIcon(TurnKind kind) => switch (kind) {
+  TurnKind.straight => Icons.straight,
+  TurnKind.slightLeft => Icons.turn_slight_left,
+  TurnKind.left => Icons.turn_left,
+  TurnKind.sharpLeft => Icons.turn_sharp_left,
+  TurnKind.slightRight => Icons.turn_slight_right,
+  TurnKind.right => Icons.turn_right,
+  TurnKind.sharpRight => Icons.turn_sharp_right,
+  TurnKind.keepLeft => Icons.fork_left,
+  TurnKind.keepRight => Icons.fork_right,
+  TurnKind.uTurn => Icons.u_turn_left,
+  TurnKind.roundabout => Icons.roundabout_right,
+  TurnKind.arrive => Icons.flag,
+};
+
+/// Full-screen guidance along the planned route.
+class NavigationScreen extends StatefulWidget {
+  const NavigationScreen({super.key});
+
+  @override
+  State<NavigationScreen> createState() => _NavigationScreenState();
+}
+
+class _NavigationScreenState extends State<NavigationScreen> {
+  late final _services = Services.of(context);
+  late final _navigation = _services.navigation;
+  final _map = MapController();
+  bool _mapReady = false;
+  bool _follow = true;
+  double _heading = 0;
+
+  /// GPS gives no useful direction below walking pace.
+  static const _minHeadingSpeed = 1.2;
+
+  @override
+  void initState() {
+    super.initState();
+    keepScreenOn(true);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _navigation.addListener(_onProgress),
+    );
+  }
+
+  @override
+  void dispose() {
+    _navigation.removeListener(_onProgress);
+    // The ride screen keeps the display on while a tour is recorded.
+    if (!_services.recorder.active) keepScreenOn(false);
+    _map.dispose();
+    super.dispose();
+  }
+
+  LatLng? get _position {
+    final progress = _navigation.progress;
+    if (progress != null && !progress.isOff) return progress.position;
+    return _navigation.position?.position;
+  }
+
+  void _onProgress() {
+    final p = _navigation.position;
+    if (p == null) return;
+    if ((p.speed ?? 0) >= _minHeadingSpeed && p.heading != null) {
+      _heading = p.heading!;
+    }
+    if (_follow) _center();
+  }
+
+  void _center() {
+    final position = _position;
+    if (position == null || !_mapReady) return;
+    _map.moveAndRotate(
+      position,
+      _map.camera.zoom < 15 ? 17 : _map.camera.zoom,
+      -_heading,
+    );
+  }
+
+  Future<void> _end() async {
+    final navigator = Navigator.of(context);
+    await _navigation.stop();
+    navigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      _navigation,
+      _services.live,
+      _services.recorder,
+    ]),
+    builder: (context, _) {
+      final route = _navigation.route;
+      final progress = _navigation.progress;
+      return Scaffold(
+        body: Column(
+          children: [
+            _banner(context),
+            Expanded(
+              child: Stack(
+                children: [
+                  if (route != null)
+                    RideMap(
+                      controller: _map,
+                      route: route.points,
+                      destination: route.destination.position,
+                      position: _position,
+                      heading: _heading,
+                      fit: route.points,
+                      onReady: () {
+                        _mapReady = true;
+                        if (_follow) _center();
+                      },
+                      onMoved: () {
+                        if (_follow) setState(() => _follow = false);
+                      },
+                    ),
+                  if (!_follow)
+                    Positioned(
+                      right: 12,
+                      bottom: 36,
+                      child: FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: () {
+                          setState(() => _follow = true);
+                          _center();
+                        },
+                        icon: const Icon(Icons.navigation),
+                        label: const Text('Zentrieren'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(
+                  children: [
+                    StatGrid(
+                      columns: 4,
+                      _stats(progress?.remaining, progress?.remainingTime),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: _recordButton(context)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                            ),
+                            onPressed: _end,
+                            child: const Text('Navigation beenden'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
+  List<Stat> _stats(double? remaining, Duration? time) {
+    final heart = liveHeartRate(_services.live);
+    final speed = _navigation.position?.speed;
+    return [
+      Stat('Noch', remaining == null ? '–' : formatDistance(remaining)),
+      Stat(
+        'Ankunft',
+        time == null ? '–' : formatTime(DateTime.now().add(time)),
+      ),
+      Stat('Tempo', speed == null ? '–' : formatSpeed(speed)),
+      Stat('Puls', heart == null ? '–' : '$heart bpm'),
+    ];
+  }
+
+  Widget _recordButton(BuildContext context) {
+    final recorder = _services.recorder;
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+      onPressed: recorder.busy
+          ? null
+          : recorder.active
+          ? () => confirmStop(context)
+          : () async {
+              final problem = await recorder.start();
+              if (problem != null && context.mounted) {
+                showProblem(context, problem);
+              }
+            },
+      icon: Icon(recorder.active ? Icons.stop : Icons.fiber_manual_record),
+      label: Text(recorder.active ? 'Tour stoppen' : 'Aufzeichnen'),
+    );
+  }
+
+  Widget _banner(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final progress = _navigation.progress;
+    final off = progress?.isOff ?? false;
+    final turn = progress?.turn;
+    final (icon, title, subtitle) = switch (null) {
+      _ when _navigation.arrived => (
+        Icons.flag,
+        'Ziel erreicht',
+        _navigation.route?.destination.name ?? '',
+      ),
+      _ when _navigation.rerouting => (
+        Icons.sync,
+        'Neue Route wird berechnet',
+        '',
+      ),
+      _ when off => (
+        Icons.wrong_location_outlined,
+        'Abseits der Route',
+        _navigation.message ??
+            '${formatDistance(progress!.offDistance)} entfernt',
+      ),
+      _ when progress == null => (Icons.gps_not_fixed, 'Suche GPS …', ''),
+      _ => (
+        turnIcon(turn!.kind),
+        formatTurnDistance(progress.distanceToTurn!),
+        turn.kind == TurnKind.arrive ? 'bis zum Ziel' : turn.text,
+      ),
+    };
+    final background = off ? scheme.errorContainer : scheme.primaryContainer;
+    final ink = off ? scheme.onErrorContainer : scheme.onPrimaryContainer;
+    return ColoredBox(
+      color: background,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(icon, size: 56, color: ink),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: ink,
+                      ),
+                    ),
+                    if (subtitle.isNotEmpty)
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: ink,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

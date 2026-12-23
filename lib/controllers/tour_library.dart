@@ -1,0 +1,132 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/tour_files.dart';
+import '../data/tour_store.dart';
+import '../logic/stats.dart';
+import '../models.dart';
+import '../services/health_source.dart';
+
+/// The saved tours and planned routes.
+class TourLibrary extends ChangeNotifier {
+  TourLibrary(this._store, this._health);
+  final TourStore _store;
+  final HealthSource _health;
+
+  List<Tour> tours = const [];
+  List<PlannedRoute> routes = const [];
+
+  /// Kinds that are read from Health Connect for the time of a tour.
+  static const _tourKinds = {
+    HealthKind.heartRate,
+    HealthKind.oxygen,
+    HealthKind.respiratoryRate,
+    HealthKind.steps,
+    HealthKind.activeEnergy,
+    HealthKind.totalEnergy,
+  };
+
+  Future<void> reload() async {
+    tours = await _store.tours();
+    routes = await _store.routes();
+    notifyListeners();
+  }
+
+  /// Finishes tours that were cut off because the app was closed.
+  /// Returns how many there were.
+  Future<int> recover() async {
+    final unfinished = await _store.unfinishedTours();
+    var kept = 0;
+    for (final tour in unfinished) {
+      final data = await _store.load(tour.id);
+      final times = [
+        ...?data?.track.map((p) => p.time),
+        ...?data?.health.map((s) => s.time),
+      ];
+      if (data == null || times.isEmpty) {
+        await _store.deleteTour(tour.id);
+        continue;
+      }
+      final end = times.reduce((a, b) => a.isAfter(b) ? a : b);
+      await _store.saveTour(
+        summarize(tour.copyWith(end: end), data.track, data.health),
+      );
+      kept++;
+    }
+    return kept;
+  }
+
+  Future<TourData?> load(String id) => _store.load(id);
+
+  /// Reads the health data for the time of a tour again and saves it. The
+  /// Fitbit data often arrives in Health Connect only after the tour.
+  /// Returns null when Health Connect cannot be read.
+  Future<TourData?> refreshHealth(String id) async {
+    final data = await _store.load(id);
+    final end = data?.tour.end;
+    if (data == null || end == null) return null;
+    try {
+      if (await _health.access() != HealthAccess.granted) return null;
+      final fresh = await _health.read(_tourKinds, data.tour.start, end);
+      final health = refreshSamples(data.health, fresh);
+      final tour = summarize(data.tour, data.track, health);
+      await _store.replaceHealth(id, health);
+      await _store.saveTour(tour);
+      await reload();
+      return TourData(tour, data.track, health);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Completes the health data of recent tours.
+  Future<void> refreshRecent() async {
+    final since = DateTime.now().subtract(const Duration(days: 2));
+    final recent = tours.where((t) => t.start.isAfter(since)).take(5).toList();
+    for (final tour in recent) {
+      await refreshHealth(tour.id);
+    }
+  }
+
+  Future<void> rename(Tour tour, String name) async {
+    await _store.saveTour(tour.copyWith(name: name));
+    await reload();
+  }
+
+  Future<void> delete(String id) async {
+    await _store.deleteTour(id);
+    await reload();
+  }
+
+  Future<({int added, int skipped})> importFile(
+    Uint8List bytes,
+    String fileName,
+  ) async {
+    final result = await importTours(
+      _store,
+      TourFiles.decode(bytes, fileName: fileName),
+    );
+    await reload();
+    return result;
+  }
+
+  Future<({Uint8List bytes, String name})> export(
+    List<String> ids,
+    ExportFormat format,
+  ) async {
+    final data = [for (final id in ids) ?await _store.load(id)];
+    return (
+      bytes: TourFiles.encode(data, format),
+      name: TourFiles.fileName(data, format),
+    );
+  }
+
+  Future<void> saveRoute(PlannedRoute route) async {
+    await _store.saveRoute(route);
+    await reload();
+  }
+
+  Future<void> deleteRoute(String id) async {
+    await _store.deleteRoute(id);
+    await reload();
+  }
+}

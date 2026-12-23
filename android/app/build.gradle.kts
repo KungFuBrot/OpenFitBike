@@ -53,10 +53,17 @@ android {
 
     buildTypes {
         release {
-            // Every phone the app is made for has this processor type. The map alone would
-            // add 11 MB for each other one.
-            ndk { abiFilters += "arm64-v8a" }
             signingConfig = signingConfigs.getByName(if (keyFile.exists()) "release" else "debug")
+        }
+    }
+}
+
+// The published app is for 64-bit ARM phones. The map library alone would add about 10 MB
+// for each other processor type, and Flutter overrides the usual abiFilters.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        listOf("armeabi-v7a", "x86", "x86_64").forEach {
+            variant.packaging.jniLibs.excludes.add("lib/$it/**")
         }
     }
 }

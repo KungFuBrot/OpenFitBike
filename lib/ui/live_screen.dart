@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/live_controller.dart';
+import '../logic/analysis.dart';
+import '../logic/body_signals.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/health_source.dart';
@@ -12,6 +14,7 @@ import 'chart.dart';
 import 'format.dart';
 import 'motion.dart';
 import 'sensor_sheet.dart';
+import 'sleep_screen.dart';
 import 'stat_grid.dart';
 import 'visible_builder.dart';
 
@@ -25,19 +28,39 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> {
   late final _live = Services.of(context).live;
+  late final _sleep = Services.of(context).sleep;
   final _clock = ValueNotifier(0);
   Timer? _timer;
+  (HealthAccess?, bool)? _allowed;
+  DateTime? _seenRead;
+
+  /// Sleep comes from Health Connect too: look again when more may be read, and
+  /// now and then after a regular read.
+  void _onLive() {
+    final allowed = (_live.access, _live.moreToAllow);
+    final changed = allowed != _allowed;
+    if (!changed && _seenRead == _live.lastRead) return;
+    _allowed = allowed;
+    _seenRead = _live.lastRead;
+    if (_live.access == HealthAccess.granted) _sleep.load(force: changed);
+  }
 
   @override
   void initState() {
     super.initState();
     // Keeps "12 seconds ago" up to date between two measurements.
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _clock.value++);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _live.addListener(_onLive);
+      _onLive();
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _live.removeListener(_onLive);
     _clock.dispose();
     super.dispose();
   }
@@ -63,6 +86,10 @@ class _LiveScreenState extends State<LiveScreen> {
           VisibleBuilder(listenable: _live, builder: (_) => _SensorCard(_live)),
           const SizedBox(height: 12),
           VisibleBuilder(
+            listenable: _sleep,
+            builder: (_) => _SleepCard(_sleep.last),
+          ),
+          VisibleBuilder(
             listenable: Listenable.merge([_live, _clock]),
             builder: (_) => _HealthConnectCard(_live),
           ),
@@ -84,6 +111,8 @@ class _HeartRateCard extends StatelessWidget {
     final age = heart == null ? null : DateTime.now().difference(heart.time);
     final isLive = age != null && age <= LiveController.live;
     final red = ChartColors.heartRate(context);
+    final maximum = Services.of(context).settings.maxHeartRate;
+    final hrv = live.liveHrv;
     return AnimatedContainer(
       duration: motion(context, 500),
       decoration: BoxDecoration(
@@ -128,6 +157,13 @@ class _HeartRateCard extends StatelessWidget {
                   ? 'Live, ${_source(heart)}'
                   : 'Gemessen ${formatAge(age!)}, ${_source(heart)}',
             ),
+            if (isLive && maximum != null)
+              Text(
+                'Zone ${HeartZone.of(heart!.value, maximum).label} '
+                '(${(100 * heart.value / maximum).round()} % vom Maximalpuls)',
+              ),
+            if (isLive && hrv != null)
+              Text('HRV jetzt ${hrv.round()} ms. Aussagekräftig nur in Ruhe.'),
             if (history.length > 1) ...[
               const SizedBox(height: 16),
               Text('Letzte Stunde', style: theme.textTheme.titleSmall),
@@ -150,6 +186,64 @@ class _HeartRateCard extends StatelessWidget {
 
   static String _source(HealthSample s) =>
       s.source == bluetoothSource ? 'über Bluetooth' : 'aus ${s.source}';
+}
+
+/// The last night in short. Opens the page with the sleep stages.
+class _SleepCard extends StatelessWidget {
+  const _SleepCard(this.night);
+  final Night? night;
+
+  @override
+  Widget build(BuildContext context) {
+    final night = this.night;
+    if (night == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Entrance(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SleepScreen()),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  ScoreRing(night.score),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Schlaf: ${night.score.label}',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${formatSleep(night.asleep)}, '
+                          '${formatDate(night.day)}',
+                        ),
+                        if (night.stages.isNotEmpty)
+                          Text(
+                            'Tief ${formatSleep(night.timeIn(SleepStage.deep))}'
+                            '  ·  '
+                            'REM ${formatSleep(night.timeIn(SleepStage.rem))}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SensorCard extends StatelessWidget {
@@ -266,20 +360,48 @@ class _HealthConnectCard extends StatelessWidget {
                 else
                   StatGrid(columns: 2, [
                     for (final kind in HealthKind.values)
-                      if (live.values[kind] case final s?)
+                      if (_value(live.values, kind) case final text?)
                         Stat(
-                          kind.isAmount ? '${kind.label} heute' : kind.label,
-                          '${formatNumber(s.value)} ${kind.unit}'.trim(),
-                          note: formatAge(DateTime.now().difference(s.time)),
+                          kind.isAmount
+                              ? '${kind.label} heute'
+                              : kind == HealthKind.systolic
+                              ? 'Blutdruck'
+                              : kind.label,
+                          text,
+                          note: formatAge(
+                            DateTime.now().difference(live.values[kind]!.time),
+                          ),
                           icon: _icon(kind),
                         ),
                   ]),
+                if (live.moreToAllow)
+                  TextButton(
+                    onPressed: live.requestAccess,
+                    child: const Text('Weitere Werte freigeben'),
+                  ),
               ],
             },
           ],
         ),
       ),
     );
+  }
+
+  /// How a value is written, null when there is none or it is shown elsewhere.
+  static String? _value(Map<HealthKind, HealthSample> values, HealthKind kind) {
+    final value = values[kind]?.value;
+    if (value == null) return null;
+    final rounded = formatNumber((value * 10).round() / 10);
+    return switch (kind) {
+      HealthKind.diastolic => null,
+      HealthKind.systolic =>
+        '${value.round()}/${values[HealthKind.diastolic]?.value.round() ?? '–'} '
+            '${kind.unit}',
+      // The difference to the usual temperature.
+      HealthKind.skinTemperature =>
+        '${value >= 0 ? '+' : ''}$rounded ${kind.unit}',
+      _ => '$rounded ${kind.unit}'.trim(),
+    };
   }
 
   static IconData _icon(HealthKind kind) => switch (kind) {
@@ -291,5 +413,10 @@ class _HealthConnectCard extends StatelessWidget {
     HealthKind.steps => Icons.directions_walk,
     HealthKind.activeEnergy ||
     HealthKind.totalEnergy => Icons.local_fire_department,
+    HealthKind.skinTemperature ||
+    HealthKind.bodyTemperature => Icons.thermostat,
+    HealthKind.vo2Max => Icons.speed,
+    HealthKind.systolic || HealthKind.diastolic => Icons.compress,
+    _ => Icons.hotel,
   };
 }

@@ -42,7 +42,11 @@ Map<String, Object?> prepareStyle(
 }) {
   final layers = [
     for (final layer in base['layers']! as List)
-      _withGermanNames((layer as Map).cast<String, Object?>()),
+      _withGermanNames(
+        dark
+            ? _readable((layer as Map).cast<String, Object?>())
+            : (layer as Map).cast<String, Object?>(),
+      ),
   ];
   // Below the names, but above the streets. In the dark style the names of
   // lakes come before the streets, so they do not count.
@@ -73,6 +77,54 @@ Map<String, Object?> prepareStyle(
         id: {'type': 'geojson', 'data': emptyShapes},
     },
     'layers': layers,
+  };
+}
+
+/// The dark style is nearly black, and outdoors nobody could tell water from
+/// parks and streets. These colours lift it.
+const _nightColors = {
+  'background': '#1d2425',
+  'water': '#1b3f55',
+  'waterway': '#245069',
+  'landcover_wood': '#22392c',
+  'landuse_park': '#254030',
+  'landuse_residential': '#222a2b',
+  'building': '#2b3435',
+  'highway_path': '#556365',
+  'highway_minor': '#435052',
+  'highway_major_casing': '#2a3334',
+  'highway_major_inner': '#5d6b6d',
+  'highway_major_subtle': '#4d5a5c',
+  'highway_motorway_casing': '#2a3334',
+  'highway_motorway_inner': '#8a7444',
+  'highway_motorway_subtle': '#6f5f3b',
+  'railway': '#4a4f55',
+  'railway_minor': '#444a50',
+  'railway_transit': '#444a50',
+  'water_name': '#8fbdd4',
+  'highway_name_other': '#b4c0c0',
+  'highway_name_motorway': '#d8c79a',
+};
+
+Map<String, Object?> _readable(Map<String, Object?> layer) {
+  final id = '${layer['id']}';
+  final color =
+      _nightColors[id] ?? (id.startsWith('place_') ? '#d5dedd' : null);
+  final key = switch (layer['type']) {
+    'background' => 'background-color',
+    'fill' => 'fill-color',
+    'line' => 'line-color',
+    'symbol' => 'text-color',
+    _ => null,
+  };
+  if (color == null || key == null) return layer;
+  return {
+    ...layer,
+    'paint': {
+      ...?(layer['paint'] as Map?)?.cast<String, Object?>(),
+      key: color,
+      if (key == 'text-color') 'text-halo-color': '#141a1b',
+    },
   };
 }
 

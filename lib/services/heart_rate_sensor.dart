@@ -23,6 +23,9 @@ abstract class HeartRateSensor {
   String? get name;
   Stream<HealthSample> get samples;
 
+  /// Milliseconds between heartbeats, for sensors that send them.
+  Stream<List<int>> get beats;
+
   /// Reconnects to the sensor chosen last time, if there is one.
   Future<void> restore();
 
@@ -51,6 +54,20 @@ int? parseHeartRate(Uint8List data) {
   return bpm < 25 || bpm > 250 ? null : bpm;
 }
 
+/// Reads the times between heartbeats out of a Heart Rate Measurement packet,
+/// in milliseconds. Many sensors do not send them.
+List<int> parseBeats(Uint8List data) {
+  if (data.isEmpty || data[0] & 0x10 == 0) return const [];
+  // Flags, then one or two bytes of heart rate, then two of energy if bit 3 is
+  // set. The rest are the times, in 1024ths of a second.
+  final start =
+      1 + (data[0] & 0x01 != 0 ? 2 : 1) + (data[0] & 0x08 != 0 ? 2 : 0);
+  return [
+    for (var i = start; i + 1 < data.length; i += 2)
+      ((data[i] | data[i + 1] << 8) * 1000 / 1024).round(),
+  ];
+}
+
 /// Any band or strap with the standard Bluetooth heart rate profile. The
 /// Fitbit Air is one while "Share heart rate" is on in Google Health.
 class BluetoothHeartRateSensor implements HeartRateSensor {
@@ -66,6 +83,7 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
 
   final _states = StreamController<SensorState>.broadcast();
   final _samples = StreamController<HealthSample>.broadcast();
+  final _beats = StreamController<List<int>>.broadcast();
   SensorState _state = SensorState.off;
   FoundSensor? _chosen;
 
@@ -80,6 +98,8 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
   String? get name => _chosen?.name;
   @override
   Stream<HealthSample> get samples => _samples.stream;
+  @override
+  Stream<List<int>> get beats => _beats.stream;
 
   void _set(SensorState state) {
     if (_state == state) return;
@@ -317,6 +337,8 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
           final bpm = parseHeartRate(data);
           if (bpm == null || !current()) return;
           _set(SensorState.connected);
+          final beats = parseBeats(data);
+          if (beats.isNotEmpty) _beats.add(beats);
           _samples.add(
             HealthSample(
               kind: HealthKind.heartRate,

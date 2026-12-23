@@ -10,17 +10,25 @@ import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/location_source.dart';
+import '../services/step_source.dart';
 import 'tour_library.dart';
 
 /// Records a tour between start and stop: GPS track and live heart rate.
 /// Everything is saved every few seconds, so a crash costs very little.
 class Recorder extends ChangeNotifier {
-  Recorder(this._store, this._library, this._location, this._sensor);
+  Recorder(
+    this._store,
+    this._library,
+    this._location,
+    this._sensor, [
+    this._stepSource = const NoSteps(),
+  ]);
 
   final TourStore _store;
   final TourLibrary _library;
   final LocationSource _location;
   final HeartRateSensor _sensor;
+  final StepSource _stepSource;
 
   static const _saveEvery = Duration(seconds: 5);
 
@@ -42,6 +50,16 @@ class Recorder extends ChangeNotifier {
   StreamSubscription<TrackPoint>? _positions;
   StreamSubscription<HealthSample>? _heartRate;
   Timer? _saveTimer;
+  StreamSubscription<int>? _stepListener;
+
+  /// Steps of the running hike, null when they cannot be counted.
+  int? steps;
+  int? _lastCount;
+  final _stepTimes = <(DateTime, int)>[];
+
+  /// Steps that are not saved yet, and since when.
+  int _unsavedSteps = 0;
+  DateTime? _unsavedSince;
   var _unsavedTrack = <TrackPoint>[];
   var _unsavedHealth = <HealthSample>[];
   Future<void> _saving = Future.value();
@@ -81,12 +99,43 @@ class Recorder extends ChangeNotifier {
       _tour = tour;
       _positions = _location.positions.listen(_onPosition);
       _heartRate = _sensor.samples.listen(_onHeartRate);
+      steps = null;
+      _lastCount = null;
+      _stepTimes.clear();
+      _unsavedSteps = 0;
+      _unsavedSince = tour.start;
+      if (sport == Sport.hiking && await _stepSource.prepare()) {
+        steps = 0;
+        _stepListener = _stepSource.steps.listen(_onSteps);
+      }
       _saveTimer = Timer.periodic(_saveEvery, (_) => _save());
       return null;
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// The phone counts since its last start, so only the growth matters.
+  void _onSteps(int count) {
+    final last = _lastCount;
+    _lastCount = count;
+    if (last == null || count <= last) return;
+    steps = (steps ?? 0) + count - last;
+    _unsavedSteps += count - last;
+    _stepTimes.add((DateTime.now(), steps!));
+  }
+
+  /// Steps per minute over the last half minute.
+  int? get cadence {
+    final now = DateTime.now();
+    _stepTimes.removeWhere((s) => now.difference(s.$1).inSeconds > 30);
+    if (steps == null) return null;
+    if (_stepTimes.length < 2) return 0;
+    final (from, before) = _stepTimes.first;
+    final (to, after) = _stepTimes.last;
+    final seconds = to.difference(from).inMilliseconds / 1000;
+    return seconds < 5 ? null : ((after - before) * 60 / seconds).round();
   }
 
   void _onHeartRate(HealthSample s) {
@@ -149,6 +198,20 @@ class Recorder extends ChangeNotifier {
 
   Future<void> _save() => _saving = _saving.then((_) async {
     final id = _tour?.id;
+    if (_unsavedSteps > 0) {
+      final now = DateTime.now();
+      _unsavedHealth.add(
+        HealthSample(
+          kind: HealthKind.steps,
+          time: _unsavedSince!,
+          end: now,
+          value: _unsavedSteps.toDouble(),
+          source: phoneSource,
+        ),
+      );
+      _unsavedSteps = 0;
+      _unsavedSince = now;
+    }
     if (id == null || (_unsavedTrack.isEmpty && _unsavedHealth.isEmpty)) return;
     final points = _unsavedTrack;
     final samples = _unsavedHealth;
@@ -167,6 +230,8 @@ class Recorder extends ChangeNotifier {
     _saveTimer?.cancel();
     await _positions?.cancel();
     await _heartRate?.cancel();
+    await _stepListener?.cancel();
+    _stepListener = null;
     _positions = null;
     _heartRate = null;
   }

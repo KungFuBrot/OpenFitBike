@@ -62,6 +62,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   @override
   void dispose() {
     _drawing?.cancel();
+    _refit?.cancel();
     widget.map.controller?.detach(this);
     super.dispose();
   }
@@ -359,7 +360,12 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   static gl.LatLng _gl(LatLng p) => gl.LatLng(p.latitude, p.longitude);
 
   @override
-  void move(LatLng position, double zoom) => unawaited(
+  void move(LatLng position, double zoom) {
+    _refit?.cancel();
+    _moveTo(position, zoom);
+  }
+
+  void _moveTo(LatLng position, double zoom) => unawaited(
     _guard(
       () async => _controller?.moveCamera(
         gl.CameraUpdate.newLatLngZoom(_gl(position), zoom - _zoomOffset),
@@ -385,15 +391,28 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     ),
   );
 
+  Timer? _refit;
+
   @override
   void fit(List<LatLng> points, EdgeInsets padding) {
+    _fit(points, padding);
+    // Often the page around the map has just changed, and the map gets its new
+    // size a moment later.
+    _refit?.cancel();
+    _refit = Timer(
+      const Duration(milliseconds: 350),
+      () => _fit(points, padding),
+    );
+  }
+
+  void _fit(List<LatLng> points, EdgeInsets padding) {
     if (points.isEmpty) return;
     final south = points.map((p) => p.latitude).reduce(min);
     final north = points.map((p) => p.latitude).reduce(max);
     final west = points.map((p) => p.longitude).reduce(min);
     final east = points.map((p) => p.longitude).reduce(max);
     if (north - south < 0.001 && east - west < 0.001) {
-      return move(LatLng((south + north) / 2, (west + east) / 2), 17);
+      return _moveTo(LatLng((south + north) / 2, (west + east) / 2), 17);
     }
     unawaited(
       _guard(
@@ -435,12 +454,13 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
               styleString: style,
               initialCameraPosition: gl.CameraPosition(
                 target: _gl(first ?? RideMap.germany),
-                zoom: (first == null ? 6 : 14) - _zoomOffset,
+                zoom: (first == null ? 6 : 16) - _zoomOffset,
               ),
               onMapCreated: _onCreated,
               onStyleLoadedCallback: _onStyle,
               trackCameraPosition: true,
               tiltGesturesEnabled: false,
+              compassEnabled: false,
               attributionEnabled: false,
               minMaxZoomPreference: const gl.MinMaxZoomPreference(3, 19),
               // The app draws with its own layers, not with annotations.

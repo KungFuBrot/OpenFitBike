@@ -4,6 +4,7 @@ import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/services/heart_rate_sensor.dart';
 import 'package:openfitbike/services/location_source.dart';
+import 'package:openfitbike/services/step_source.dart';
 
 final t0 = DateTime(2026, 6, 1, 10);
 DateTime at(num seconds) =>
@@ -49,8 +50,11 @@ class FakeLocation implements LocationSource {
 
 class FakeSensor implements HeartRateSensor {
   final controller = StreamController<HealthSample>.broadcast();
+  final beatController = StreamController<List<int>>.broadcast();
   @override
   Stream<HealthSample> get samples => controller.stream;
+  @override
+  Stream<List<int>> get beats => beatController.stream;
   @override
   Stream<SensorState> get states => const Stream.empty();
   @override
@@ -67,11 +71,22 @@ class FakeSensor implements HeartRateSensor {
   Future<void> forget() async {}
 }
 
+class FakeSteps implements StepSource {
+  final controller = StreamController<int>.broadcast();
+  bool works = true;
+  @override
+  Future<bool> prepare() async => works;
+  @override
+  Stream<int> get steps => controller.stream;
+}
+
 class FakeHealth implements HealthSource {
   HealthAccess state = HealthAccess.granted;
   List<HealthSample> samples = [];
   bool fails = false;
 
+  @override
+  bool complete = true;
   @override
   Future<HealthAccess> access() async => state;
   @override

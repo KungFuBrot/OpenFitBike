@@ -340,10 +340,18 @@ class _RideScreenState extends State<RideScreen> {
       Stat('Puls', heart == null ? '–' : '$heart bpm'),
       Stat('Tempo', point == null ? '–' : formatSpeed(point.speed ?? 0)),
       Stat('Ø Tempo', formatSpeed(stats.averageSpeed)),
-      Stat('Max. Tempo', formatSpeed(stats.maxSpeed)),
+      if (_recorder.steps case final steps?)
+        Stat('Schritte', formatNumber(steps.toDouble()))
+      else
+        Stat('Max. Tempo', formatSpeed(stats.maxSpeed)),
       Stat('Anstieg', '${stats.ascent.round()} m'),
       if (tour.sport == Sport.cycling)
         Stat('Leistung', power == null ? '–' : formatPower(power))
+      else if (_recorder.steps != null)
+        Stat(
+          'Schritte/min',
+          _recorder.cadence == null ? '–' : '${_recorder.cadence}',
+        )
       else
         Stat('GPS', accuracy == null ? 'sucht …' : '± ${accuracy.round()} m'),
       Stat('Energie', energy == null ? '–' : formatEnergy(energy)),

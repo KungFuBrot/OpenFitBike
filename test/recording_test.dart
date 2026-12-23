@@ -187,6 +187,46 @@ void main() {
     await recorder.discard();
   });
 
+  test('counts steps on a hike and saves them', () async {
+    final steps = FakeSteps();
+    recorder = Recorder(store, library, location, sensor, steps);
+    await recorder.start(sport: Sport.hiking);
+    // The phone counts since its last start.
+    for (final count in [48000, 48010, 48035]) {
+      steps.controller.add(count);
+      await pumpEventQueue();
+    }
+    expect(recorder.steps, 35);
+    // Health Connect knows fewer steps later, and more samples of them.
+    health.samples = [
+      for (var i = 0; i < 9; i++)
+        HealthSample(
+          kind: HealthKind.steps,
+          time: recorder.tour!.start,
+          end: recorder.tour!.start.add(const Duration(microseconds: 900)),
+          value: 1,
+          source: 'band',
+        ),
+    ];
+    final tour = await recorder.stop();
+    final saved = await store.load(tour!.id);
+    final own = saved!.health.where((s) => s.source == phoneSource);
+    expect(own.single.value, 35, reason: 'a later read keeps own steps');
+  });
+
+  test('records a hike without a step counter too', () async {
+    recorder = Recorder(
+      store,
+      library,
+      location,
+      sensor,
+      FakeSteps()..works = false,
+    );
+    expect(await recorder.start(sport: Sport.hiking), isNull);
+    expect(recorder.steps, isNull);
+    await recorder.discard();
+  });
+
   test('the bike of a tour can be changed', () async {
     final tour = Tour(
       id: 'x',

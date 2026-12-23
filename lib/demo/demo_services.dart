@@ -12,6 +12,7 @@ import '../models.dart';
 import '../services/health_source.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/location_source.dart';
+import '../services/step_source.dart';
 
 /// Simulated sensors for trying the app in a browser or without a band.
 /// Nothing in here is real health data.
@@ -49,6 +50,17 @@ class DemoSensor implements HeartRateSensor {
   Stream<SensorState> get states => _states.stream;
   @override
   Stream<HealthSample> get samples => _samples.stream;
+
+  /// Heartbeats with a little natural variation.
+  @override
+  Stream<List<int>> get beats => samples.map((s) {
+    final t = s.time.millisecondsSinceEpoch / 1000;
+    final beat = 60000 / s.value;
+    return [
+      (beat * (1 + 0.03 * sin(t * 1.7))).round(),
+      (beat * (1 - 0.03 * sin(t * 1.3))).round(),
+    ];
+  });
 
   void _set(SensorState s) => _states.add(state = s);
 
@@ -99,6 +111,9 @@ class DemoHealth implements HealthSource {
   @override
   Future<HealthAccess> access() async =>
       _granted ? HealthAccess.granted : HealthAccess.notGranted;
+
+  @override
+  bool get complete => _granted;
 
   @override
   Future<HealthAccess> requestAccess() async {
@@ -160,6 +175,11 @@ class DemoHealth implements HealthSource {
       add(HealthKind.hrv, 43 - n / 15 + 5 * sin(n * 2.3), ago);
     }
     add(HealthKind.oxygen, 97, const Duration(hours: 6));
+    add(HealthKind.skinTemperature, 0.3, const Duration(hours: 6));
+    add(HealthKind.vo2Max, 44, const Duration(days: 3));
+    add(HealthKind.systolic, 122, const Duration(days: 5));
+    add(HealthKind.diastolic, 78, const Duration(days: 5));
+    if (kinds.contains(HealthKind.sleep)) result.addAll(_sleep(from, end));
     add(HealthKind.respiratoryRate, 14.2, const Duration(hours: 6));
     for (final (kind, perMinute) in [
       (HealthKind.steps, 9.0),
@@ -179,6 +199,58 @@ class DemoHealth implements HealthSource {
     }
     return result..sort((a, b) => a.time.compareTo(b.time));
   }
+
+  /// Nights with cycles of about 90 minutes: deep sleep mostly early, REM
+  /// mostly late.
+  static List<HealthSample> _sleep(DateTime from, DateTime to) {
+    final result = <HealthSample>[];
+    var day = DateTime(to.year, to.month, to.day);
+    for (var n = 0; day.isAfter(from); n++) {
+      final wake = day.add(Duration(hours: 6, minutes: 30 + (n * 17) % 50));
+      final minutes = 410 + (n * 37) % 90;
+      final start = wake.subtract(Duration(minutes: minutes));
+      day = DateTime(day.year, day.month, day.day - 1);
+      if (wake.isAfter(to)) continue;
+      void add(HealthKind kind, DateTime a, DateTime b) => result.add(
+        HealthSample(
+          kind: kind,
+          time: a,
+          end: b,
+          value: b.difference(a).inMinutes.toDouble(),
+          source: _source,
+        ),
+      );
+      add(HealthKind.sleep, start, wake);
+      var at = start;
+      for (var cycle = 0; at.isBefore(wake); cycle++) {
+        for (final (kind, length) in [
+          (HealthKind.sleepLight, 22 + (n + cycle) % 9),
+          (HealthKind.sleepDeep, max(6, 38 - 11 * cycle)),
+          (HealthKind.sleepLight, 14 + (n * cycle) % 11),
+          (HealthKind.sleepRem, 9 + 8 * cycle),
+          (HealthKind.sleepAwake, 2 + (n + 2 * cycle) % 5),
+        ]) {
+          var end = at.add(Duration(minutes: length));
+          if (end.isAfter(wake)) end = wake;
+          if (end.isAfter(at)) add(kind, at, end);
+          at = end;
+        }
+      }
+    }
+    return result;
+  }
+}
+
+/// Walks with about 110 steps a minute.
+class DemoSteps implements StepSource {
+  @override
+  Future<bool> prepare() async => true;
+
+  @override
+  late final Stream<int> steps = Stream.periodic(
+    const Duration(milliseconds: 1100),
+    (n) => 5000 + 2 * n,
+  ).asBroadcastStream();
 }
 
 /// Rides along [path] at a steady pace, over and over.

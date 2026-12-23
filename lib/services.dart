@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'controllers/live_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/recorder.dart';
+import 'controllers/sleep_controller.dart';
 import 'controllers/tour_library.dart';
 import 'controllers/trends_controller.dart';
 import 'controllers/user_settings.dart';
@@ -13,6 +14,7 @@ import 'services/health_source.dart';
 import 'services/heart_rate_sensor.dart';
 import 'services/location_source.dart';
 import 'services/routing.dart';
+import 'services/step_source.dart';
 import 'services/style_store.dart';
 
 /// Everything the screens work with.
@@ -22,12 +24,14 @@ class AppServices {
     required HealthSource health,
     required this.sensor,
     required this.location,
+    StepSource steps = const NoSteps(),
     RoutingService? routing,
   }) : routing = routing ?? RoutingService() {
     live = LiveController(health, sensor);
     library = TourLibrary(store, health);
     trends = TrendsController(health);
-    recorder = Recorder(store, library, location, sensor);
+    sleep = SleepController(health);
+    recorder = Recorder(store, library, location, sensor, steps);
     navigation = NavigationController(location, this.routing);
   }
 
@@ -37,6 +41,7 @@ class AppServices {
   late final LiveController live;
   late final TourLibrary library;
   late final TrendsController trends;
+  late final SleepController sleep;
   final settings = UserSettings();
   final styles = StyleStore();
   late final Recorder recorder;
@@ -48,6 +53,7 @@ class AppServices {
       health: HealthConnectSource(),
       sensor: BluetoothHeartRateSensor(),
       location: GpsLocationSource(),
+      steps: PhoneStepSource(),
     );
     // Before the first frame, or a dark app would start with a light flash.
     await services.settings.load();
@@ -61,6 +67,7 @@ class AppServices {
       health: DemoHealth(),
       sensor: DemoSensor(),
       location: location,
+      steps: DemoSteps(),
     );
     final navigation = services.navigation;
     navigation.addListener(

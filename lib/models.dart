@@ -83,7 +83,17 @@ enum HealthKind {
   respiratoryRate('Atemfrequenz', '/min'),
   steps('Schritte', ''),
   activeEnergy('Aktive Kalorien', 'kcal'),
-  totalEnergy('Kalorien gesamt', 'kcal');
+  totalEnergy('Kalorien gesamt', 'kcal'),
+  skinTemperature('Hauttemperatur', '°C'),
+  bodyTemperature('Körpertemperatur', '°C'),
+  vo2Max('VO₂max', ''),
+  systolic('Blutdruck oben', 'mmHg'),
+  diastolic('Blutdruck unten', 'mmHg'),
+  sleep('Schlaf', 'min'),
+  sleepAwake('Wach', 'min'),
+  sleepLight('Leichter Schlaf', 'min'),
+  sleepDeep('Tiefschlaf', 'min'),
+  sleepRem('REM-Schlaf', 'min');
 
   const HealthKind(this.label, this.unit);
   final String label;
@@ -93,6 +103,9 @@ enum HealthKind {
   /// single measurements.
   bool get isAmount =>
       this == steps || this == activeEnergy || this == totalEnergy;
+
+  /// Sleep and its stages: stretches of time.
+  bool get isSleep => name.startsWith('sleep');
 
   static HealthKind? parse(String? name) {
     for (final kind in values) {
@@ -104,6 +117,14 @@ enum HealthKind {
 
 /// Source name of samples that came from the Bluetooth sensor.
 const bluetoothSource = 'bluetooth';
+
+/// Source name of steps counted by the phone itself.
+const phoneSource = 'phone';
+
+/// Whether the app measured a sample itself. Reading Health Connect again must
+/// not replace it.
+bool isOwnSource(String source) =>
+    source == bluetoothSource || source == phoneSource;
 
 class HealthSample {
   const HealthSample({

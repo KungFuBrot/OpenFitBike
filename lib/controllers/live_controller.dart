@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../logic/body_signals.dart';
 import '../logic/chart_data.dart';
 import '../logic/stats.dart';
 import '../models.dart';
@@ -18,12 +19,21 @@ class LiveController extends ChangeNotifier {
       notifyListeners();
     });
     _stateListener = _sensor.states.listen((_) => notifyListeners());
+    _beatListener = _sensor.beats.listen((beats) {
+      _beats.add((DateTime.now(), beats));
+      _liveHrv = null;
+    });
   }
 
   final HealthSource _health;
   final HeartRateSensor _sensor;
   late final StreamSubscription<HealthSample> _sampleListener;
   late final StreamSubscription<SensorState> _stateListener;
+  late final StreamSubscription<List<int>> _beatListener;
+
+  /// Times between heartbeats of the last minutes, for the live HRV.
+  final _beats = <(DateTime, List<int>)>[];
+  ({double? value})? _liveHrv;
 
   final _sensorHistory = <HealthSample>[];
   List<HealthSample> _storedHistory = const [];
@@ -44,7 +54,7 @@ class LiveController extends ChangeNotifier {
 
   static const _history = Duration(hours: 1);
   static const _heartRateEvery = Duration(seconds: 20);
-  static const _valuesEvery = Duration(minutes: 3);
+  static const _valuesEvery = Duration(minutes: 5);
 
   /// Health Connect limits how often an app may read.
   static const _pauseAfterError = Duration(minutes: 2);
@@ -75,6 +85,20 @@ class LiveController extends ChangeNotifier {
     }
     return _chart;
   }
+
+  /// Heart rate variability of the last five minutes, null when the sensor does
+  /// not send the times between heartbeats.
+  double? get liveHrv {
+    if (_beats.isEmpty) return null;
+    final oldest = DateTime.now().subtract(const Duration(minutes: 5));
+    _beats.removeWhere((b) => b.$1.isBefore(oldest));
+    return (_liveHrv ??= (
+      value: rmssd([for (final b in _beats) ...b.$2]),
+    )).value;
+  }
+
+  /// Whether Health Connect could give more than it may so far.
+  bool get moreToAllow => !_health.complete;
 
   /// The newest heart rate of all sources.
   HealthSample? get heartRate {
@@ -153,19 +177,38 @@ class LiveController extends ChangeNotifier {
 
   Future<void> _readValues(DateTime now) async {
     final result = <HealthKind, HealthSample>{};
-    final newest = await _health.read(
-      {
-        HealthKind.restingHeartRate,
-        HealthKind.hrv,
-        HealthKind.oxygen,
-        HealthKind.respiratoryRate,
-      },
-      now.subtract(const Duration(days: 2)),
-      now,
-      newest: 1,
-    );
-    for (final s in newest) {
-      result[s.kind] = s;
+    // Values that change from day to day, and values somebody measures now and
+    // then.
+    for (final (kinds, days) in [
+      (
+        {
+          HealthKind.restingHeartRate,
+          HealthKind.hrv,
+          HealthKind.oxygen,
+          HealthKind.respiratoryRate,
+          HealthKind.skinTemperature,
+        },
+        2,
+      ),
+      (
+        {
+          HealthKind.vo2Max,
+          HealthKind.bodyTemperature,
+          HealthKind.systolic,
+          HealthKind.diastolic,
+        },
+        30,
+      ),
+    ]) {
+      final newest = await _health.read(
+        kinds,
+        now.subtract(Duration(days: days)),
+        now,
+        newest: 1,
+      );
+      for (final s in newest) {
+        result[s.kind] = s;
+      }
     }
     final midnight = DateTime(now.year, now.month, now.day);
     final amounts = await _health.read(
@@ -200,6 +243,7 @@ class LiveController extends ChangeNotifier {
     pause();
     _sampleListener.cancel();
     _stateListener.cancel();
+    _beatListener.cancel();
     super.dispose();
   }
 }

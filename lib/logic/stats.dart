@@ -275,10 +275,10 @@ List<HealthSample> refreshSamples(
   List<HealthSample> stored,
   List<HealthSample> fresh,
 ) {
-  final result = stored.where((s) => s.source == bluetoothSource).toList();
+  final result = stored.where((s) => isOwnSource(s.source)).toList();
   for (final kind in HealthKind.values) {
     final old = stored
-        .where((s) => s.kind == kind && s.source != bluetoothSource)
+        .where((s) => s.kind == kind && !isOwnSource(s.source))
         .toList();
     final now = fresh.where((s) => s.kind == kind).toList();
     result.addAll(now.length >= old.length ? now : old);

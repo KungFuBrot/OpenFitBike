@@ -21,6 +21,9 @@ enum HealthAccess {
 abstract class HealthSource {
   Future<HealthAccess> access();
   Future<HealthAccess> requestAccess();
+
+  /// Whether all kinds this phone knows may be read.
+  bool get complete;
   Future<void> install();
 
   /// Samples of [kinds] between [from] and [to], oldest first. Kinds without
@@ -49,7 +52,23 @@ class HealthConnectSource implements HealthSource {
     HealthKind.steps: HealthDataType.STEPS,
     HealthKind.activeEnergy: HealthDataType.ACTIVE_ENERGY_BURNED,
     HealthKind.totalEnergy: HealthDataType.TOTAL_CALORIES_BURNED,
+    HealthKind.skinTemperature: HealthDataType.SKIN_TEMPERATURE,
+    HealthKind.bodyTemperature: HealthDataType.BODY_TEMPERATURE,
+    HealthKind.vo2Max: HealthDataType.VO2_MAX,
+    HealthKind.systolic: HealthDataType.BLOOD_PRESSURE_SYSTOLIC,
+    HealthKind.diastolic: HealthDataType.BLOOD_PRESSURE_DIASTOLIC,
+    HealthKind.sleep: HealthDataType.SLEEP_SESSION,
+    HealthKind.sleepAwake: HealthDataType.SLEEP_AWAKE,
+    HealthKind.sleepLight: HealthDataType.SLEEP_LIGHT,
+    HealthKind.sleepDeep: HealthDataType.SLEEP_DEEP,
+    HealthKind.sleepRem: HealthDataType.SLEEP_REM,
   };
+
+  /// Older versions of Health Connect have no skin temperature.
+  Map<HealthKind, HealthDataType> _available = _types;
+
+  @override
+  bool get complete => _granted.length == _available.length;
 
   @override
   Future<HealthAccess> access() async {
@@ -65,8 +84,11 @@ class HealthConnectSource implements HealthSource {
       default:
         return HealthAccess.unavailable;
     }
+    if (!await _health.isSkinTemperatureAvailable()) {
+      _available = {..._types}..remove(HealthKind.skinTemperature);
+    }
     _granted.clear();
-    for (final entry in _types.entries) {
+    for (final entry in _available.entries) {
       // Asked one by one, because the user can allow only some of them.
       if (await _health.hasPermissions([entry.value]) ?? false) {
         _granted.add(entry.key);
@@ -77,7 +99,7 @@ class HealthConnectSource implements HealthSource {
 
   @override
   Future<HealthAccess> requestAccess() async {
-    await _health.requestAuthorization(_types.values.toList());
+    await _health.requestAuthorization(_available.values.toList());
     final result = await access();
     if (result == HealthAccess.granted &&
         await _health.isHealthDataInBackgroundAvailable() &&
@@ -106,14 +128,19 @@ class HealthConnectSource implements HealthSource {
         limit: newest,
       );
       for (final p in points) {
-        final value = p.value;
-        if (value is! NumericHealthValue) continue;
+        final value = switch (p.value) {
+          final NumericHealthValue v => v.numericValue.toDouble(),
+          // The difference to the usual temperature of this person.
+          final SkinTemperatureHealthValue v => v.temperatureDelta.toDouble(),
+          _ => null,
+        };
+        if (value == null) continue;
         result.add(
           HealthSample(
             kind: kind,
             time: p.dateFrom.toLocal(),
-            end: kind.isAmount ? p.dateTo.toLocal() : null,
-            value: value.numericValue.toDouble(),
+            end: kind.isAmount || kind.isSleep ? p.dateTo.toLocal() : null,
+            value: value,
             source: p.sourceName.isEmpty ? p.sourceId : p.sourceName,
           ),
         );

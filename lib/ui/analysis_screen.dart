@@ -237,7 +237,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   List<Widget> _trends(BuildContext context) {
     final theme = Theme.of(context);
     final trends = _services.trends;
-    final empty = trends.restingHeartRate.isEmpty && trends.hrv.isEmpty;
+    final empty =
+        trends.restingHeartRate.isEmpty &&
+        trends.hrv.isEmpty &&
+        trends.sleep.isEmpty;
     return [
       const SizedBox(height: 24),
       Text('Letzte 90 Tage', style: theme.textTheme.titleMedium),
@@ -265,9 +268,17 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
             values: trends.hrv,
             color: ChartColors.variability(context),
           ),
+        if (trends.sleep.length > 1)
+          _Trend(
+            title: 'Schlafdauer',
+            unit: 'h',
+            values: trends.sleep,
+            color: ChartColors.speed(context),
+            decimals: true,
+          ),
         const SizedBox(height: 12),
         Text(
-          'Beide Werte schwanken von Tag zu Tag. Aussagekräftig ist der '
+          'Die Werte schwanken von Tag zu Tag. Aussagekräftig ist der '
           'Verlauf über Wochen. Die App stellt keine Diagnosen.',
           style: theme.textTheme.bodySmall,
         ),
@@ -282,13 +293,19 @@ class _Trend extends StatelessWidget {
     required this.unit,
     required this.values,
     required this.color,
+    this.decimals = false,
   });
   final String title;
   final String unit;
+  final bool decimals;
   final List<DailyValue> values;
   final Color color;
 
   static const _day = 86400.0;
+
+  String _number(double value) => formatNumber(
+    decimals ? (value * 10).round() / 10 : value.roundToDouble(),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -301,9 +318,9 @@ class _Trend extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.titleSmall),
           Text(
             weeks == null
-                ? 'Zuletzt ${values.last.value.round()} $unit'
-                : 'Letzte 7 Tage im Schnitt ${weeks.recent.round()} $unit, '
-                      'in den 4 Wochen davor ${weeks.before.round()} $unit',
+                ? 'Zuletzt ${_number(values.last.value)} $unit'
+                : 'Letzte 7 Tage im Schnitt ${_number(weeks.recent)} $unit, '
+                      'in den 4 Wochen davor ${_number(weeks.before)} $unit',
           ),
           const SizedBox(height: 8),
           LineChart(
@@ -320,7 +337,7 @@ class _Trend extends StatelessWidget {
               );
               return '${day.day}.${day.month}.';
             },
-            formatY: (y) => '${y.round()} $unit',
+            formatY: (y) => '${_number(y)} $unit',
           ),
         ],
       ),

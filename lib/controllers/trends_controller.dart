@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../logic/analysis.dart';
+import '../logic/body_signals.dart';
 import '../models.dart';
 import '../services/health_source.dart';
 
@@ -22,6 +23,9 @@ class TrendsController extends ChangeNotifier {
   List<DailyValue> restingHeartRate = const [];
   List<DailyValue> hrv = const [];
 
+  /// Hours asleep.
+  List<DailyValue> sleep = const [];
+
   /// Reads again when the last read is a while ago, or with [force].
   Future<void> load({bool force = false}) async {
     final now = DateTime.now();
@@ -39,6 +43,16 @@ class TrendsController extends ChangeNotifier {
           await _health.read({HealthKind.restingHeartRate}, from, now),
         );
         hrv = dailyMeans(await _health.read({HealthKind.hrv}, from, now));
+        sleep = [
+          for (final night in nightsIn(
+            await _health.read(
+              {HealthKind.sleep, HealthKind.sleepAwake},
+              from,
+              now,
+            ),
+          ))
+            DailyValue(night.day, night.asleep.inMinutes / 60),
+        ];
         _read = now;
       }
     } catch (_) {

@@ -1,0 +1,455 @@
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../logic/body_signals.dart';
+import '../services.dart';
+import 'bar_chart.dart';
+import 'chart.dart';
+import 'format.dart';
+import 'motion.dart';
+
+Color stageColor(BuildContext context, SleepStage stage) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return switch (stage) {
+    SleepStage.awake =>
+      dark ? const Color(0xFFE76624) : const Color(0xFFF47230),
+    SleepStage.rem => dark ? const Color(0xFF00A888) : const Color(0xFF00B894),
+    SleepStage.light =>
+      dark ? const Color(0xFF338CED) : const Color(0xFF257DE0),
+    SleepStage.deep => dark ? const Color(0xFF9887EF) : const Color(0xFF6A4CE2),
+  };
+}
+
+String formatSleep(Duration d) =>
+    '${d.inHours} h ${(d.inMinutes % 60).toString().padLeft(2, '0')} min';
+
+/// The sleep index as a ring that fills up.
+class ScoreRing extends StatelessWidget {
+  const ScoreRing(this.score, {super.key, this.size = 72});
+  final SleepScore score;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Schlafindex ${score.total} von 100',
+      excludeSemantics: true,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: score.total / 100),
+        duration: motion(context, 900),
+        curve: Curves.easeOutCubic,
+        builder: (context, part, _) => SizedBox.square(
+          dimension: size,
+          child: CustomPaint(
+            painter: _RingPainter(
+              part,
+              stageColor(context, SleepStage.deep),
+              scheme.surfaceContainerHighest,
+              size / 9,
+            ),
+            child: Center(
+              child: Text(
+                '${(part * 100).round()}',
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontSize: size / 3.2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.part, this.color, this.ground, this.width);
+  final double part;
+  final Color color;
+  final Color ground;
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = (Offset.zero & size).deflate(width / 2);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    canvas
+      ..drawArc(box, 0, 2 * pi, false, paint..color = ground)
+      ..drawArc(box, -pi / 2, 2 * pi * part, false, paint..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.part != part || old.color != color || old.ground != ground;
+}
+
+/// The nights of the last two weeks: index, sleep stages over the night and
+/// heart rate.
+class SleepScreen extends StatefulWidget {
+  const SleepScreen({super.key});
+
+  @override
+  State<SleepScreen> createState() => _SleepScreenState();
+}
+
+class _SleepScreenState extends State<SleepScreen> {
+  late final _sleep = Services.of(context).sleep;
+
+  /// How many nights back from the last one.
+  int _back = 0;
+  static const _shown = 14;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Schlaf')),
+    body: ListenableBuilder(
+      listenable: _sleep,
+      builder: (context, _) {
+        final all = _sleep.nights;
+        if (all.isEmpty) {
+          return const Center(child: Text('Noch keine Schlafdaten.'));
+        }
+        final nights = all.sublist(max(0, all.length - _shown));
+        final selected = max(0, nights.length - 1 - _back);
+        final night = nights[selected];
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Schlafindex der letzten Nächte',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            BarChart(
+              height: 120,
+              selected: selected,
+              onSelected: (i) => setState(() => _back = nights.length - 1 - i),
+              bars: [
+                for (final n in nights)
+                  Bar(
+                    '${n.day.day}.',
+                    n.score.total.toDouble(),
+                    '${n.score.total}',
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            AnimatedSwitcher(
+              duration: motion(context, 250),
+              child: _NightView(night, key: ValueKey(night.day)),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _NightView extends StatefulWidget {
+  const _NightView(this.night, {super.key});
+  final Night night;
+
+  @override
+  State<_NightView> createState() => _NightViewState();
+}
+
+class _NightViewState extends State<_NightView> {
+  late final Future<List<ChartPoint>> _heart = Services.of(context).sleep
+      .heartRate(widget.night);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final night = widget.night;
+    final score = night.score;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Nacht zu ${formatDate(night.day)}',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            ScoreRing(score, size: 104),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(score.label, style: theme.textTheme.titleLarge),
+                  Text('${formatSleep(night.asleep)} geschlafen'),
+                  Text(
+                    '${formatTime(night.start)} bis ${formatTime(night.end)} Uhr',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _Part('Dauer', score.duration, SleepScore.durationPoints),
+        if (score.depth case final depth?)
+          _Part('Tief- und REM-Schlaf', depth, SleepScore.depthPoints),
+        _Part('Ruhe', score.calm, SleepScore.calmPoints),
+        if (night.stages.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Schlafphasen', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Hypnogram(night),
+          const SizedBox(height: 8),
+          for (final stage in SleepStage.values)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: stageColor(context, stage),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(stage.label)),
+                  Text(
+                    '${formatSleep(night.timeIn(stage))}  ·  '
+                    '${(100 * night.timeIn(stage).inSeconds / night.inBed.inSeconds).round()} %',
+                  ),
+                ],
+              ),
+            ),
+        ],
+        FutureBuilder(
+          future: _heart,
+          builder: (context, heart) {
+            final points = heart.data ?? const <ChartPoint>[];
+            if (points.length < 2) return const SizedBox.shrink();
+            final lowest = points.map((p) => p.y).reduce(min).round();
+            return Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Puls in der Nacht (niedrigster Wert $lowest bpm)',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  LineChart(
+                    label: 'Puls in der Nacht',
+                    points: points,
+                    color: ChartColors.heartRate(context),
+                    maxGap: 1800,
+                    formatX: (x) => formatTime(
+                      DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
+                    ),
+                    formatY: (y) => '${y.round()} bpm',
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Schlaf und Phasen erkennt dein Armband. Den Index berechnet diese '
+          'App aus Dauer, Tief- und REM-Schlaf und Ruhe. Er kann vom Wert in '
+          'Google Health abweichen und ist keine Diagnose.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+/// One part of the index with its points.
+class _Part extends StatelessWidget {
+  const _Part(this.label, this.points, this.most);
+  final String label;
+  final int points;
+  final int most;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        SizedBox(width: 150, child: Text(label)),
+        Expanded(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: points / most),
+            duration: motion(context, 700),
+            curve: Curves.easeOutCubic,
+            builder: (_, part, _) => LinearProgressIndicator(
+              value: part,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(4),
+              color: stageColor(context, SleepStage.deep),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 64,
+          child: Text('$points / $most', textAlign: TextAlign.end),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The sleep stages over the night, one lane for each.
+class Hypnogram extends StatefulWidget {
+  const Hypnogram(this.night, {super.key});
+  final Night night;
+
+  @override
+  State<Hypnogram> createState() => _HypnogramState();
+}
+
+class _HypnogramState extends State<Hypnogram>
+    with SingleTickerProviderStateMixin {
+  late final _drawn = AnimationController(vsync: this);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_drawn.duration != null) return;
+    _drawn
+      ..duration = motion(context, 900)
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _drawn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: [
+        'Schlafphasen',
+        for (final s in SleepStage.values)
+          '${s.label} ${formatSleep(widget.night.timeIn(s))}',
+      ].join(', '),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: const Size(double.infinity, 172),
+          painter: _HypnogramPainter(
+            night: widget.night,
+            colors: {
+              for (final s in SleepStage.values) s: stageColor(context, s),
+            },
+            ink: scheme.onSurfaceVariant,
+            grid: scheme.outlineVariant,
+            drawn: _drawn,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HypnogramPainter extends CustomPainter {
+  _HypnogramPainter({
+    required this.night,
+    required this.colors,
+    required this.ink,
+    required this.grid,
+    required this.drawn,
+  }) : super(repaint: drawn);
+  final Night night;
+  final Map<SleepStage, Color> colors;
+  final Color ink;
+  final Color grid;
+  final Animation<double> drawn;
+
+  static const _left = 48.0;
+  static const _bottom = 20.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final lanes = SleepStage.values.length;
+    final lane = (size.height - _bottom) / lanes;
+    final width = size.width - _left;
+    double x(DateTime t) =>
+        _left +
+        t.difference(night.start).inSeconds / night.inBed.inSeconds * width;
+    double middle(SleepStage s) => (s.index + 0.5) * lane;
+
+    for (final s in SleepStage.values) {
+      canvas.drawLine(
+        Offset(_left, middle(s)),
+        Offset(size.width, middle(s)),
+        Paint()
+          ..color = grid
+          ..strokeWidth = 1,
+      );
+      final label = _text(s.label);
+      label.paint(canvas, Offset(0, middle(s) - label.height / 2));
+    }
+    canvas
+      ..save()
+      ..clipRect(
+        Rect.fromLTWH(
+          0,
+          0,
+          _left + width * Curves.easeInOutCubic.transform(drawn.value),
+          size.height,
+        ),
+      );
+    StageSpan? before;
+    for (final span in night.stages) {
+      if (before != null) {
+        // Thin links make the way through the night readable.
+        canvas.drawLine(
+          Offset(x(span.start), middle(before.stage)),
+          Offset(x(span.start), middle(span.stage)),
+          Paint()
+            ..color = ink.withValues(alpha: 0.4)
+            ..strokeWidth = 1,
+        );
+      }
+      final from = x(span.start);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(
+            from,
+            middle(span.stage) - lane * 0.32,
+            max(from + 2, x(span.end)),
+            middle(span.stage) + lane * 0.32,
+          ),
+          const Radius.circular(4),
+        ),
+        Paint()..color = colors[span.stage]!,
+      );
+      before = span;
+    }
+    canvas.restore();
+    final first = _text(formatTime(night.start));
+    final last = _text(formatTime(night.end));
+    final y = size.height - _bottom + 4;
+    first.paint(canvas, Offset(_left, y));
+    last.paint(canvas, Offset(size.width - last.width, y));
+  }
+
+  TextPainter _text(String text) => TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(color: ink, fontSize: 12),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  @override
+  bool shouldRepaint(_HypnogramPainter old) =>
+      old.night != night || old.ink != ink;
+}

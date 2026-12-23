@@ -50,6 +50,30 @@ enum Sport {
       values.firstWhere((s) => s.name == name, orElse: () => Sport.cycling);
 }
 
+/// Kinds of bikes with usual values for air drag (drag area in square metres),
+/// rolling resistance and weight in kilograms. Assumptions, not measurements.
+enum BikeKind {
+  road('Rennrad', dragArea: 0.36, rolling: 0.005, weight: 9),
+  gravel('Gravelbike', dragArea: 0.42, rolling: 0.008, weight: 11),
+  trekking('Trekkingrad', dragArea: 0.55, rolling: 0.007, weight: 16),
+  mountain('Mountainbike', dragArea: 0.56, rolling: 0.012, weight: 14),
+  electric('E-Bike', dragArea: 0.55, rolling: 0.008, weight: 25);
+
+  const BikeKind(
+    this.label, {
+    required this.dragArea,
+    required this.rolling,
+    required this.weight,
+  });
+  final String label;
+  final double dragArea;
+  final double rolling;
+  final double weight;
+
+  /// With a motor, speed says nothing about the rider's power.
+  bool get hasMotor => this == electric;
+}
+
 /// Health values the app reads.
 enum HealthKind {
   heartRate('Puls', 'bpm'),
@@ -147,6 +171,7 @@ class Tour {
     this.heartSeconds,
     this.maxSpeed,
     this.outline,
+    this.bike,
   });
 
   final String id;
@@ -183,28 +208,33 @@ class Tour {
   /// or older until the app has added it.
   final List<LatLng>? outline;
 
+  /// The bike of a bike tour, for the power estimate. Null on a hike.
+  final BikeKind? bike;
+
   Duration get duration => (end ?? start).difference(start);
 
   /// Metres per second while moving.
   double get averageSpeed =>
       moving.inSeconds == 0 ? 0 : distance / moving.inSeconds;
 
-  Tour copyWith({String? name, DateTime? end, Sport? sport}) => Tour(
-    id: id,
-    name: name ?? this.name,
-    sport: sport ?? this.sport,
-    start: start,
-    end: end ?? this.end,
-    distance: distance,
-    moving: moving,
-    ascent: ascent,
-    averageHeartRate: averageHeartRate,
-    maxHeartRate: maxHeartRate,
-    energy: energy,
-    heartSeconds: heartSeconds,
-    maxSpeed: maxSpeed,
-    outline: outline,
-  );
+  Tour copyWith({String? name, DateTime? end, Sport? sport, BikeKind? bike}) =>
+      Tour(
+        id: id,
+        name: name ?? this.name,
+        sport: sport ?? this.sport,
+        start: start,
+        end: end ?? this.end,
+        distance: distance,
+        moving: moving,
+        ascent: ascent,
+        averageHeartRate: averageHeartRate,
+        maxHeartRate: maxHeartRate,
+        energy: energy,
+        heartSeconds: heartSeconds,
+        maxSpeed: maxSpeed,
+        outline: outline,
+        bike: bike ?? this.bike,
+      );
 }
 
 /// A tour with everything that belongs to it.

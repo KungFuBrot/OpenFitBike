@@ -47,7 +47,7 @@ void main() {
 
   test('records track and heart rate between start and stop', () async {
     sensor.controller.add(pulse(60));
-    expect(await recorder.start(name: 'Runde'), isNull);
+    expect(await recorder.start(name: 'Runde', bike: BikeKind.road), isNull);
     for (var i = 0; i <= 20; i++) {
       location.controller.add(live(i, i * 5.0));
     }
@@ -65,6 +65,7 @@ void main() {
     expect(saved!.track.length, 21);
     expect(saved.health.map((s) => s.value), [120, 130]);
     expect(saved.tour.name, 'Runde');
+    expect(saved.tour.bike, BikeKind.road);
     expect(saved.tour.maxHeartRate, 130);
     expect(saved.tour.distance, closeTo(100, 1));
     expect(library.tours.single.id, tour.id);
@@ -173,6 +174,35 @@ void main() {
     expect((await store.load('x'))!.track.length, 101);
   });
 
+  test('the line on the map stays short and has no gap', () async {
+    await recorder.start();
+    for (var i = 0; i < 1000; i++) {
+      location.controller.add(live(i, i * 5.0));
+    }
+    await pumpEventQueue();
+    expect(recorder.line.length, lessThan(30));
+    expect(recorder.lineEnd.length, lessThanOrEqualTo(200));
+    expect(recorder.line.last, recorder.lineEnd.first);
+    expect(recorder.lineEnd.last, recorder.lastPoint!.position);
+    await recorder.discard();
+  });
+
+  test('the bike of a tour can be changed', () async {
+    final tour = Tour(
+      id: 'x',
+      name: 'x',
+      sport: Sport.cycling,
+      start: at(0),
+      end: at(200),
+      bike: BikeKind.road,
+    );
+    await store.insert(TourData(tour, const [], const []));
+    await library.changeBike(tour, BikeKind.mountain);
+    expect(library.tours.single.bike, BikeKind.mountain);
+    await library.changeSport('x', Sport.hiking);
+    expect(library.tours.single.bike, isNull, reason: 'no bike on a hike');
+  });
+
   test('tours of version 1.1 survive the update', () async {
     final folder = Directory.systemTemp.createTempSync('openfitbike');
     final path = '${folder.path}/old.db';
@@ -239,10 +269,11 @@ void main() {
     await tours.reload();
     expect(tours.tours.single.name, 'Alt');
     expect(tours.tours.single.heartSeconds, isNull);
-    await tours.completeSummaries();
+    await tours.completeSummaries(BikeKind.gravel);
     expect(tours.tours.single.heartSeconds, {120: 60});
     expect(tours.tours.single.maxSpeed, 0);
     expect(tours.tours.single.outline, isEmpty);
+    expect(tours.tours.single.bike, BikeKind.gravel);
     expect((await updated.load('a'))!.health.length, 7);
     await updated.close();
     folder.deleteSync(recursive: true);

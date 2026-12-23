@@ -7,6 +7,31 @@ IconData sportIcon(Sport sport) => switch (sport) {
   Sport.hiking => Icons.hiking,
 };
 
+/// Shows the chosen kind of bike and opens a menu with the others.
+class BikePicker extends StatelessWidget {
+  const BikePicker({super.key, required this.bike, required this.onChanged});
+  final BikeKind bike;
+  final ValueChanged<BikeKind> onChanged;
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    menuChildren: [
+      for (final kind in BikeKind.values)
+        MenuItemButton(
+          leadingIcon: Icon(kind == bike ? Icons.check : null, size: 20),
+          onPressed: () => onChanged(kind),
+          child: Text(kind.label),
+        ),
+    ],
+    builder: (context, menu, _) => TextButton.icon(
+      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      iconAlignment: IconAlignment.end,
+      icon: const Icon(Icons.arrow_drop_down),
+      label: Text(bike.label),
+    ),
+  );
+}
+
 /// Chooses between cycling and hiking.
 class SportPicker extends StatelessWidget {
   const SportPicker({

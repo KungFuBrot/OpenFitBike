@@ -51,6 +51,8 @@ void main() {
       sensor: sensor,
       location: location,
     );
+    // There is no map engine in tests.
+    services.settings.map = MapKind.classic;
     await tester.pumpWidget(OpenFitBikeApp(services: services));
     await tester.pump();
     expect(find.text('Zugriff erlauben'), findsOneWidget);
@@ -143,6 +145,8 @@ void main() {
       sensor: FakeSensor(),
       location: FakeLocation(),
     );
+    // There is no map engine in tests.
+    services.settings.map = MapKind.classic;
     await tester.pumpWidget(OpenFitBikeApp(services: services));
     await tester.pump();
     await tester.tap(find.text('Auswertung'));
@@ -221,6 +225,8 @@ void main() {
       sensor: FakeSensor(),
       location: FakeLocation(),
     );
+    // There is no map engine in tests.
+    services.settings.map = MapKind.classic;
     await tester.pumpWidget(OpenFitBikeApp(services: services));
     await tester.pumpAndSettle();
     Brightness brightness() =>

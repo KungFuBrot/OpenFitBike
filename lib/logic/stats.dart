@@ -254,6 +254,7 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     moving: stats.moving,
     ascent: stats.ascent,
     maxSpeed: stats.maxSpeed,
+    bike: tour.sport == Sport.cycling ? tour.bike : null,
     outline: outline([
       for (final p in track)
         if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) p.position,

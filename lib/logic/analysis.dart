@@ -132,6 +132,18 @@ distanceSums(Iterable<Tour> tours, DateTime now) {
   );
 }
 
+/// Distance in metres on each kind of bike, most used first.
+List<(BikeKind, double)> distancePerBike(Iterable<Tour> tours) {
+  final sums = <BikeKind, double>{};
+  for (final t in tours) {
+    if (t.bike case final bike?) {
+      sums.update(bike, (d) => d + t.distance, ifAbsent: () => t.distance);
+    }
+  }
+  return [for (final e in sums.entries) (e.key, e.value)]
+    ..sort((a, b) => b.$2.compareTo(a.$2));
+}
+
 /// Sums over several tours.
 class Totals {
   Totals(Iterable<Tour> tours) : tours = tours.toList() {

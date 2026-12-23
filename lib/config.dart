@@ -2,13 +2,18 @@
 /// internet is listed here, so a service can be swapped in one place.
 library;
 
-const appVersion = '1.3.0';
+const appVersion = '1.4.0';
 
 /// Identifies the app to the map and routing services, as their usage
 /// policies ask for.
 const userAgent = 'OpenFitBike/$appVersion';
 
 const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const lightStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
+const darkStyleUrl = 'https://tiles.openfreemap.org/styles/dark';
+const vectorMapAttribution =
+    'OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende';
+
 const mapAttribution = '© OpenStreetMap-Mitwirkende';
 
 final brouterUrl = Uri.parse('https://brouter.de/brouter');

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openfitbike/app.dart';
+import 'package:openfitbike/controllers/user_settings.dart';
 import 'package:openfitbike/data/memory_store.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/routing.dart';
@@ -60,6 +61,8 @@ void main() {
         }),
       ),
     );
+    // There is no map engine in tests.
+    services.settings.map = MapKind.classic;
     await tester.pumpWidget(OpenFitBikeApp(services: services));
     await tester.pump();
     await tester.tap(find.text('Planen'));

@@ -50,10 +50,7 @@ class _TourScreenState extends State<TourScreen> {
   Future<void> _calculate() async {
     final data = _data;
     if (data == null) return;
-    final view = await calculateTourView(
-      data,
-      _settings.bodyAt(data.tour.start),
-    );
+    final view = await calculateTourView(data, _settings.bodyFor(data.tour));
     // Newer data may have come in the meantime.
     if (mounted && identical(data, _data)) setState(() => _view = view);
   }
@@ -99,6 +96,28 @@ class _TourScreenState extends State<TourScreen> {
 
   Future<void> _changeSport(Sport sport) async {
     await _library.changeSport(widget.id, sport);
+    // A former hike has no bike yet.
+    await _library.completeSummaries(_settings.bike);
+    await _load();
+  }
+
+  Future<void> _changeBike(Tour tour) async {
+    final bike = await showDialog<BikeKind>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Womit bist du gefahren?'),
+        children: [
+          for (final kind in BikeKind.values)
+            ListTile(
+              leading: Icon(kind == tour.bike ? Icons.check : null),
+              title: Text(kind.label),
+              onTap: () => Navigator.pop(context, kind),
+            ),
+        ],
+      ),
+    );
+    if (bike == null) return;
+    await _library.changeBike(tour, bike);
     await _load();
   }
 
@@ -156,6 +175,11 @@ class _TourScreenState extends State<TourScreen> {
                 value: () => _rename(tour),
                 child: const Text('Umbenennen'),
               ),
+              if (tour.sport == Sport.cycling)
+                PopupMenuItem(
+                  value: () => _changeBike(tour),
+                  child: const Text('Fahrrad ändern'),
+                ),
               for (final sport in Sport.values)
                 if (sport != tour.sport)
                   PopupMenuItem(
@@ -173,6 +197,7 @@ class _TourScreenState extends State<TourScreen> {
             SizedBox(
               height: 260,
               child: RideMap(
+                sport: tour.sport,
                 track: view.line,
                 drawLines: true,
                 start: view.line.first,
@@ -186,7 +211,10 @@ class _TourScreenState extends State<TourScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                  [
+                    '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                    if (tour.bike case final bike?) bike.label,
+                  ].join('  ·  '),
                 ),
                 const SizedBox(height: 8),
                 StatGrid(_stats(view)),

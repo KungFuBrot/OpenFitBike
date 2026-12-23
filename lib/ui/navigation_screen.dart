@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,8 +40,7 @@ class NavigationScreen extends StatefulWidget {
 class _NavigationScreenState extends State<NavigationScreen> {
   late final _services = Services.of(context);
   late final _navigation = _services.navigation;
-  final _map = MapController();
-  bool _mapReady = false;
+  final _map = RideMapController();
   bool _follow = true;
   double _heading = 0;
   Place? _announced;
@@ -58,7 +56,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
   @override
   void dispose() {
     _navigation.removeListener(_onProgress);
-    _map.dispose();
     super.dispose();
   }
 
@@ -86,12 +83,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   void _center() {
     final position = _position;
-    if (position == null || !_mapReady) return;
-    _map.moveAndRotate(
-      position,
-      _map.camera.zoom < 15 ? 17 : _map.camera.zoom,
-      -_heading,
-    );
+    if (position == null) return;
+    _map.follow(position, _map.zoomFrom(15, 17), _heading);
   }
 
   Future<void> _end() async {
@@ -119,6 +112,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                   if (route != null)
                     RideMap(
                       controller: _map,
+                      sport: route.sport,
                       route: route.points,
                       destination: route.destination.position,
                       vias: [for (final v in route.vias) v.place.position],
@@ -126,7 +120,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
                       heading: _heading,
                       fit: route.points,
                       onReady: () {
-                        _mapReady = true;
                         if (_follow) _center();
                       },
                       onMoved: () {
@@ -211,6 +204,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
           : () async {
               final problem = await recorder.start(
                 sport: _navigation.route?.sport ?? Sport.cycling,
+                bike: _services.settings.bike,
               );
               if (problem != null && context.mounted) {
                 showProblem(context, problem);

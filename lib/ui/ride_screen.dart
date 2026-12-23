@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -104,8 +103,7 @@ class RideScreen extends StatefulWidget {
 class _RideScreenState extends State<RideScreen> {
   late final _services = Services.of(context);
   late final _recorder = _services.recorder;
-  final _map = MapController();
-  bool _mapReady = false;
+  final _map = RideMapController();
   bool _follow = true;
   bool _wasActive = false;
   LatLng? _here;
@@ -134,7 +132,6 @@ class _RideScreenState extends State<RideScreen> {
     _timer?.cancel();
     _clock.dispose();
     _recorder.removeListener(_onRecorder);
-    _map.dispose();
     super.dispose();
   }
 
@@ -150,8 +147,7 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   void _moveTo(LatLng position) {
-    if (!_mapReady) return;
-    _map.move(position, _map.camera.zoom < 13 ? 16 : _map.camera.zoom);
+    _map.move(position, _map.zoomFrom(13, 16));
   }
 
   Future<void> _locate() async {
@@ -162,7 +158,10 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   Future<void> _start() async {
-    final problem = await _recorder.start(sport: _services.settings.sport);
+    final problem = await _recorder.start(
+      sport: _services.settings.sport,
+      bike: _services.settings.bike,
+    );
     if (problem != null && mounted) showProblem(context, problem);
   }
 
@@ -194,11 +193,12 @@ class _RideScreenState extends State<RideScreen> {
     children: [
       RideMap(
         controller: _map,
+        sport: _recorder.tour?.sport ?? _services.settings.sport,
         track: _recorder.line,
+        trackEnd: _recorder.lineEnd,
         route: _services.navigation.route?.points ?? const [],
         position: _here,
         onReady: () {
-          _mapReady = true;
           if (_here case final here?) _moveTo(here);
         },
         onMoved: () => _follow = false,
@@ -253,7 +253,13 @@ class _RideScreenState extends State<RideScreen> {
                           sport: _services.settings.sport,
                           onChanged: _services.settings.chooseSport,
                         ),
-                        const SizedBox(height: 12),
+                        if (_services.settings.sport == Sport.cycling)
+                          BikePicker(
+                            bike: _services.settings.bike,
+                            onChanged: _services.settings.chooseBike,
+                          )
+                        else
+                          const SizedBox(height: 12),
                         _hint(context),
                       ],
                     ),
@@ -325,7 +331,7 @@ class _RideScreenState extends State<RideScreen> {
     final settings = _services.settings;
     final energy = settings.energyOf(_recorder.snapshot!);
     final power = tour.sport == Sport.cycling
-        ? currentPower(_recorder.track, settings.bodyAt(tour.start))
+        ? currentPower(_recorder.track, settings.bodyFor(tour))
         : null;
     final accuracy = point?.accuracy;
     return StatGrid([

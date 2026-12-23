@@ -42,6 +42,8 @@ class ToursScreen extends StatelessWidget {
         problems.add('${file.name}: Die Datei ist nicht lesbar.');
       }
     }
+    // Files know nothing about the bike.
+    await library.completeSummaries(services.settings.bike);
     if (!context.mounted) return;
     showProblem(
       context,

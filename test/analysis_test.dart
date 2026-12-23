@@ -115,6 +115,26 @@ void main() {
       ));
     });
 
+    test('add up per bike', () {
+      Tour on(BikeKind? bike, double km) => Tour(
+        id: '$bike$km',
+        name: '',
+        sport: bike == null ? Sport.hiking : Sport.cycling,
+        start: at(0),
+        distance: km,
+        bike: bike,
+      );
+      expect(
+        distancePerBike([
+          on(BikeKind.road, 5),
+          on(BikeKind.gravel, 20),
+          on(null, 99),
+          on(BikeKind.road, 6),
+        ]),
+        [(BikeKind.gravel, 20.0), (BikeKind.road, 11.0)],
+      );
+    });
+
     test('sum up their tours', () {
       final totals = Totals([
         tour(at(0), km: 10, heart: {100: 60}),

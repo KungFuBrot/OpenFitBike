@@ -19,7 +19,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -37,7 +37,8 @@ class SqliteStore implements TourStore {
               energy_kcal REAL,
               heart_seconds TEXT,
               max_speed REAL,
-              outline TEXT)''');
+              outline TEXT,
+              bike TEXT)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -76,6 +77,9 @@ class SqliteStore implements TourStore {
           }
           if (from < 4) {
             await db.execute('ALTER TABLE tours ADD COLUMN outline TEXT');
+          }
+          if (from < 5) {
+            await db.execute('ALTER TABLE tours ADD COLUMN bike TEXT');
           }
         },
       ),
@@ -174,6 +178,7 @@ class SqliteStore implements TourStore {
       'max_heart_rate': t.maxHeartRate,
       'energy_kcal': t.energy,
       'max_speed': t.maxSpeed,
+      'bike': t.bike?.name,
       'outline': t.outline == null
           ? null
           : jsonEncode([
@@ -303,6 +308,7 @@ class SqliteStore implements TourStore {
     maxHeartRate: r['max_heart_rate'] as double?,
     energy: r['energy_kcal'] as double?,
     maxSpeed: r['max_speed'] as double?,
+    bike: BikeKind.values.asNameMap()[r['bike']],
     outline: switch (r['outline']) {
       final String json => [
         for (final p in jsonDecode(json) as List)

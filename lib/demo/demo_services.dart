@@ -308,6 +308,11 @@ Future<TourStore> demoStore() async {
       id: newId(),
       name: '${sport.tourLabel} (simuliert)',
       sport: sport,
+      bike: sport == Sport.hiking
+          ? null
+          : daysAgo.isEven
+          ? BikeKind.gravel
+          : BikeKind.trekking,
       start: start,
       end: at(minutes * 60),
     );

@@ -1,23 +1,66 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../config.dart';
-import 'motion.dart';
+import '../controllers/user_settings.dart';
+import '../models.dart';
+import '../services.dart';
+import 'classic_map.dart';
+import 'vector_map.dart';
 
 const routeColor = Color(0xFF257DE0);
 const trackColor = Color(0xFFF47230);
 const startColor = Color(0xFF008A17);
 const destinationColor = Color(0xFFC62828);
 
-/// The map with an optional planned route, ridden track and markers.
+/// What the screens ask of a map, no matter which one is shown. Zoom levels
+/// are those of OpenStreetMap.
+abstract class MapDriver {
+  double get zoom;
+  void move(LatLng position, double zoom);
+
+  /// Moves softly, with [bearing] at the top.
+  void follow(LatLng position, double zoom, double bearing);
+  void fit(List<LatLng> points, EdgeInsets padding);
+}
+
+/// Lets a screen move its map. Does nothing until the map is ready.
+class RideMapController {
+  MapDriver? _driver;
+
+  bool get ready => _driver != null;
+
+  /// Zoom level, or [fallback] while it is below [least].
+  double zoomFrom(double least, double fallback) {
+    final zoom = _driver?.zoom ?? 0;
+    return zoom < least ? fallback : zoom;
+  }
+
+  void attach(MapDriver driver) => _driver = driver;
+
+  void detach(MapDriver driver) {
+    // The other kind of map may have taken over already.
+    if (identical(_driver, driver)) _driver = null;
+  }
+
+  void move(LatLng position, double zoom) => _driver?.move(position, zoom);
+
+  void follow(LatLng position, double zoom, double bearing) =>
+      _driver?.follow(position, zoom, bearing);
+
+  void fit(List<LatLng> points, EdgeInsets padding) =>
+      _driver?.fit(points, padding);
+}
+
+/// The map with an optional planned route, ridden track and markers. The user
+/// chooses in the settings which kind of map it is.
 class RideMap extends StatelessWidget {
   const RideMap({
     super.key,
     this.controller,
+    this.sport = Sport.cycling,
     this.route = const [],
     this.track = const [],
+    this.trackEnd = const [],
     this.start,
     this.destination,
     this.vias = const [],
@@ -30,9 +73,16 @@ class RideMap extends StatelessWidget {
     this.drawLines = false,
   });
 
-  final MapController? controller;
+  final RideMapController? controller;
+
+  /// Decides which ways are highlighted.
+  final Sport sport;
   final List<LatLng> route;
   final List<LatLng> track;
+
+  /// The newest part of the way during a tour. Apart from [track], so that
+  /// only this short part is drawn anew every second.
+  final List<LatLng> trackEnd;
   final LatLng? start;
   final LatLng? destination;
 
@@ -53,164 +103,36 @@ class RideMap extends StatelessWidget {
   /// changes every second.
   final bool drawLines;
 
-  static const _germany = LatLng(51.2, 10.4);
-
-  Marker _pin(LatLng point, IconData icon, Color color) => Marker(
-    point: point,
-    width: 40,
-    height: 40,
-    alignment: Alignment.topCenter,
-    rotate: true,
-    child: Icon(
-      icon,
-      color: color,
-      size: 40,
-      shadows: const [Shadow(color: Colors.white, blurRadius: 6)],
-    ),
-  );
-
-  /// Turns the light map dark: inverts it and rotates the colours back, so
-  /// that water stays blue and parks stay green.
-  static const _dark = ColorFilter.matrix(<double>[
-    0.574, -1.43, -0.144, 0, 255, //
-    -0.426, -0.43, -0.144, 0, 255, //
-    -0.426, -1.43, 0.856, 0, 255, //
-    0, 0, 0, 1, 0, //
-  ]);
+  static const germany = LatLng(51.2, 10.4);
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final tiles = TileLayer(
-      urlTemplate: tileUrl,
-      maxNativeZoom: 19,
-      // flutter_map keeps the tiles in its own cache, as OpenStreetMap asks.
-      tileProvider: NetworkTileProvider(
-        headers: kIsWeb ? null : {'User-Agent': userAgent},
-      ),
-    );
-    return FlutterMap(
-      mapController: controller,
-      options: MapOptions(
-        initialCenter: fit.length == 1 ? fit.first : _germany,
-        initialZoom: fit.length == 1 ? 15 : 6,
-        initialCameraFit: fit.length > 1
-            ? CameraFit.coordinates(
-                coordinates: fit,
-                padding: const EdgeInsets.all(40),
-                maxZoom: 17,
-              )
-            : null,
-        maxZoom: 19,
-        backgroundColor: dark
-            ? const Color(0xFF1B1F1E)
-            : const Color(0xFFE0E0E0),
-        onLongPress: onLongPress == null ? null : (_, p) => onLongPress!(p),
-        onMapReady: onReady,
-        onPositionChanged: (_, byHand) {
-          if (byHand) onMoved?.call();
-        },
-      ),
-      children: [
-        if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
-        if (route.length > 1) _Line(route, routeColor, animated: drawLines),
-        if (track.length > 1) _Line(track, trackColor, animated: drawLines),
-        MarkerLayer(
-          markers: [
-            if (start case final p?) _pin(p, Icons.trip_origin, startColor),
-            for (final (i, p) in vias.indexed)
-              Marker(
-                point: p,
-                width: 28,
-                height: 28,
-                rotate: true,
-                child: ViaNumber(i + 1),
-              ),
-            if (destination case final p?)
-              _pin(p, Icons.location_on, destinationColor),
-            if (position case final p?)
-              Marker(
-                point: p,
-                width: 36,
-                height: 36,
-                child: _PositionDot(heading: heading),
-              ),
-          ],
-        ),
-        SimpleAttributionLayer(builder: (_) => const Text(mapAttribution)),
-      ],
+    final settings = Services.of(context).settings;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (_, _) => switch (settings.map) {
+        MapKind.vector => VectorMap(this),
+        MapKind.classic => ClassicMap(this),
+      },
     );
   }
 }
 
-/// A line on the map. Keeps its layer while the points stay the same, because
-/// flutter_map calculates a new layer from scratch.
-class _Line extends StatefulWidget {
-  const _Line(this.points, this.color, {required this.animated});
-  final List<LatLng> points;
-  final Color color;
-  final bool animated;
+/// Names the makers of a map, as their licences ask for.
+class MapCredit extends StatelessWidget {
+  const MapCredit(this.text, {super.key});
+  final String text;
 
   @override
-  State<_Line> createState() => _LineState();
-}
-
-class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
-  late final _drawn = AnimationController(vsync: this);
-  Widget? _layer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_drawn.duration == null) _draw();
-  }
-
-  void _draw() {
-    _layer = null;
-    _drawn.duration = widget.animated ? motion(context, 900) : Duration.zero;
-    _drawn.forward(from: 0);
-  }
-
-  @override
-  void didUpdateWidget(_Line old) {
-    super.didUpdateWidget(old);
-    if (!identical(old.points, widget.points)) {
-      _draw();
-    } else if (old.color != widget.color) {
-      _layer = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _drawn.dispose();
-    super.dispose();
-  }
-
-  PolylineLayer _lineOf(List<LatLng> points) => PolylineLayer(
-    polylines: [
-      Polyline(
-        points: points,
-        color: widget.color,
-        strokeWidth: 5,
-        borderColor: Colors.white,
-        borderStrokeWidth: 2,
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomRight,
+    child: ColoredBox(
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.7),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall),
       ),
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _drawn,
-    builder: (_, _) {
-      if (_drawn.isCompleted) return _layer ??= _lineOf(widget.points);
-      final count =
-          (Curves.easeInOut.transform(_drawn.value) * widget.points.length)
-              .ceil();
-      return count < 2
-          ? const SizedBox.shrink()
-          : _lineOf(widget.points.sublist(0, count));
-    },
+    ),
   );
 }
 
@@ -238,26 +160,5 @@ class ViaNumber extends StatelessWidget {
         fontWeight: FontWeight.bold,
       ),
     ),
-  );
-}
-
-class _PositionDot extends StatelessWidget {
-  const _PositionDot({this.heading});
-  final double? heading;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: routeColor,
-      shape: BoxShape.circle,
-      border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
-    ),
-    child: heading == null
-        ? null
-        : Transform.rotate(
-            angle: heading! * 3.14159265 / 180,
-            child: const Icon(Icons.navigation, color: Colors.white, size: 20),
-          ),
   );
 }

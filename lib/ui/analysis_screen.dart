@@ -91,6 +91,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final now = totals[selected];
     final heart = now.averageHeartRate;
     final sums = distanceSums(tours, DateTime.now());
+    final bikes = distancePerBike(tours);
     // Some calories can be measured and some estimated: then the sum is an
     // estimate too.
     final energies = now.tours.map(_services.settings.energyOf).nonNulls;
@@ -147,6 +148,14 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         _kilometres('Dieses Jahr', sums.year),
         _kilometres('Insgesamt', sums.all),
       ]),
+      // Good to know for chain and tyres, but only with more than one bike.
+      if (bikes.length > 1) ...[
+        const SizedBox(height: 8),
+        Text('Kilometer pro Fahrrad', style: theme.textTheme.titleSmall),
+        StatGrid([
+          for (final (bike, metres) in bikes) _kilometres(bike.label, metres),
+        ]),
+      ],
       const SizedBox(height: 8),
       Row(
         children: [

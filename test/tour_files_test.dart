@@ -28,6 +28,7 @@ TourData sample({String id = 'a', String name = 'Müggelsee & <zurück>'}) {
     id: id,
     name: name,
     sport: Sport.cycling,
+    bike: BikeKind.gravel,
     start: at(0),
     end: at(59),
   );
@@ -46,6 +47,7 @@ void main() {
     expect(read.tour.end, original.tour.end);
     expect(read.tour.distance, original.tour.distance);
     expect(read.tour.energy, 12.5);
+    expect(read.tour.bike, BikeKind.gravel);
     expect(read.track.length, 60);
     expect(read.track[7].speed, 5);
     expect(read.track[7].accuracy, 3);

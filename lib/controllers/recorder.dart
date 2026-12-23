@@ -30,11 +30,11 @@ class Recorder extends ChangeNotifier {
   final track = <TrackPoint>[];
   TrackPoint? lastPoint;
 
-  /// The way so far for the map. Finished parts are simplified, so that hours
-  /// of riding do not slow the map down.
+  /// The way so far for the map: the simplified older part, which rarely
+  /// changes, and the newest part. So hours of riding do not slow the map
+  /// down.
   List<LatLng> line = const [];
-  final _finishedLine = <LatLng>[];
-  var _openLine = <LatLng>[];
+  List<LatLng> lineEnd = const [];
 
   /// Milliseconds at each heart rate, for the calories during the tour.
   final _heartMillis = <int, int>{};
@@ -51,7 +51,11 @@ class Recorder extends ChangeNotifier {
   bool get busy => _busy;
 
   /// Starts a tour. Returns null when it runs, otherwise what is wrong.
-  Future<String?> start({Sport sport = Sport.cycling, String? name}) async {
+  Future<String?> start({
+    Sport sport = Sport.cycling,
+    BikeKind? bike,
+    String? name,
+  }) async {
     if (active || _busy) return null;
     _busy = true;
     notifyListeners();
@@ -64,13 +68,13 @@ class Recorder extends ChangeNotifier {
         name: name ?? sport.tourLabel,
         sport: sport,
         start: DateTime.now(),
+        bike: sport == Sport.cycling ? bike : null,
       );
       await _store.saveTour(tour);
       stats = TrackStats(sport);
       track.clear();
       line = const [];
-      _finishedLine.clear();
-      _openLine = [];
+      lineEnd = const [];
       _heartMillis.clear();
       _lastHeart = null;
       lastPoint = null;
@@ -114,6 +118,7 @@ class Recorder extends ChangeNotifier {
       moving: stats.moving,
       ascent: stats.ascent,
       maxSpeed: stats.maxSpeed,
+      bike: tour.bike,
       heartSeconds: {
         for (final e in _heartMillis.entries) e.key: (e.value / 1000).round(),
       },
@@ -133,15 +138,13 @@ class Recorder extends ChangeNotifier {
   }
 
   void _addToLine(LatLng position) {
-    if (_openLine.isNotEmpty && distanceBetween(_openLine.last, position) < 3) {
-      return;
-    }
-    _openLine.add(position);
-    if (_openLine.length > 200) {
-      _finishedLine.addAll(simplify(_openLine, 2)..removeLast());
-      _openLine = [position];
-    }
-    line = [..._finishedLine, ..._openLine];
+    final last = lineEnd.lastOrNull;
+    if (last != null && distanceBetween(last, position) < 3) return;
+    lineEnd = [...lineEnd, position];
+    if (lineEnd.length <= 200) return;
+    // Both parts share a point, so that there is no gap between them.
+    line = [...line, ...simplify(lineEnd, 2)];
+    lineEnd = [position];
   }
 
   Future<void> _save() => _saving = _saving.then((_) async {

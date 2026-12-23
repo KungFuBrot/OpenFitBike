@@ -50,6 +50,23 @@ class SettingsScreen extends StatelessWidget {
                   settings.update((s) => s.appearance = a.single),
             ),
             const SizedBox(height: 24),
+            const _Title('Karte'),
+            SegmentedButton<MapKind>(
+              showSelectedIcon: false,
+              segments: [
+                for (final m in MapKind.values)
+                  ButtonSegment(value: m, label: Text(m.label)),
+              ],
+              selected: {settings.map},
+              onSelectionChanged: (m) =>
+                  settings.update((s) => s.map = m.single),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              settings.map.description,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 24),
             const _Title('Körperdaten'),
             const Text(
               'Damit schätzt die App Kalorien, Leistung und Pulszonen. Alles '
@@ -113,10 +130,10 @@ class SettingsScreen extends StatelessWidget {
     _Title('Fahrrad'),
     DropdownMenu<BikeKind>(
       key: ValueKey(settings.bike),
-      label: const Text('Art'),
+      label: const Text('Zuletzt benutzt'),
       helperText: settings.bike.hasMotor
           ? 'Mit Motor lässt sich deine Leistung nicht schätzen.'
-          : null,
+          : 'Beim Start und in jeder Tour kannst du ein anderes wählen.',
       expandedInsets: EdgeInsets.zero,
       requestFocusOnTap: false,
       initialSelection: settings.bike,
@@ -128,16 +145,23 @@ class SettingsScreen extends StatelessWidget {
     ),
     const SizedBox(height: 16),
     _NumberField(
-      label: 'Gewicht mit Gepäck',
+      key: ValueKey(('weight', settings.bike)),
+      label: 'Gewicht ${settings.bike.label} mit Gepäck',
       unit: 'kg',
       helper:
           'Leer lassen für den üblichen Wert '
           '(${formatNumber(settings.bike.weight)} kg)',
       decimals: true,
-      value: settings.bikeWeight,
+      value: settings.bikeWeights[settings.bike],
       low: 4,
       high: 80,
-      onChanged: (v) => settings.update((s) => s.bikeWeight = v),
+      onChanged: (v) => settings.update(
+        (s) => s.bikeWeights = {
+          for (final e in s.bikeWeights.entries)
+            if (e.key != s.bike) e.key: e.value,
+          s.bike: ?v,
+        },
+      ),
     ),
   ];
 }
@@ -163,6 +187,7 @@ final _decimal = FilteringTextInputFormatter.allow(RegExp('[0-9.,]'));
 /// Saves every valid input at once. An empty field removes the value.
 class _NumberField extends StatefulWidget {
   const _NumberField({
+    super.key,
     required this.label,
     required this.value,
     required this.low,

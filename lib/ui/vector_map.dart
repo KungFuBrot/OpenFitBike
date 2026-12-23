@@ -1,0 +1,466 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:latlong2/latlong.dart' hide Path;
+import 'package:maplibre_gl/maplibre_gl.dart' as gl;
+import 'package:material_ui/material_ui.dart';
+
+import '../config.dart';
+import '../logic/map_style.dart';
+import '../models.dart';
+import '../services.dart';
+import 'motion.dart';
+import 'ride_map.dart';
+
+/// The map drawn on the phone from OpenFreeMap's data: sharp at every size,
+/// names stay upright when it turns, and with a real dark style.
+class VectorMap extends StatefulWidget {
+  const VectorMap(this.map, {super.key});
+  final RideMap map;
+
+  @override
+  State<VectorMap> createState() => _VectorMapState();
+}
+
+class _VectorMapState extends State<VectorMap> implements MapDriver {
+  gl.MapLibreMapController? _controller;
+  String? _style;
+  (bool, Sport)? _styleFor;
+
+  /// The style with the app's own layers is there and can be filled.
+  bool _filled = false;
+  final _images = <String>{};
+  Timer? _drawing;
+
+  /// MapLibre counts zoom levels from tiles of twice the size.
+  static const _zoomOffset = 1.0;
+
+  /// Looks ahead a little while navigating.
+  static const _tilt = 40.0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _prepare();
+  }
+
+  @override
+  void didUpdateWidget(VectorMap old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.map.controller, widget.map.controller)) {
+      old.map.controller?.detach(this);
+      if (_controller != null) widget.map.controller?.attach(this);
+    }
+    _prepare();
+    if (_filled) _update(old.map);
+  }
+
+  @override
+  void dispose() {
+    _drawing?.cancel();
+    widget.map.controller?.detach(this);
+    super.dispose();
+  }
+
+  Future<void> _prepare() async {
+    final wanted = (
+      Theme.of(context).brightness == Brightness.dark,
+      widget.map.sport,
+    );
+    if (wanted == _styleFor) return;
+    _styleFor = wanted;
+    final (dark, sport) = wanted;
+    final base = await Services.of(context).styles.load(dark: dark);
+    if (!mounted || wanted != _styleFor) return;
+    final style = jsonEncode(
+      prepareStyle(
+        base,
+        dark: dark,
+        sport: sport,
+        routeColor: _hex(routeColor),
+        trackColor: _hex(trackColor),
+      ),
+    );
+    setState(() {
+      // A new style starts empty.
+      _filled = false;
+      _style = style;
+    });
+  }
+
+  static String _hex(Color c) =>
+      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+  void _onCreated(gl.MapLibreMapController controller) {
+    _controller = controller;
+    widget.map.controller?.attach(this);
+    if (widget.map.fit.length > 1) {
+      fit(widget.map.fit, const EdgeInsets.all(40));
+    }
+    widget.map.onReady?.call();
+  }
+
+  /// Everything the app draws itself goes into the fresh style.
+  Future<void> _onStyle() async {
+    final controller = _controller;
+    if (controller == null || !mounted) return;
+    _images.clear();
+    await _guard(() async {
+      await _addImage('arrow', const Size(14, 14), _paintArrow);
+      await _addImage('position', const Size(36, 36), _paintPosition);
+      await _addImage(
+        'heading',
+        const Size(36, 36),
+        (c, s) => _paintPosition(c, s, heading: true),
+      );
+      await _addImage(
+        'start',
+        const Size(40, 40),
+        (c, s) => _paintIcon(c, s, Icons.trip_origin, startColor),
+      );
+      await _addImage(
+        'destination',
+        const Size(40, 40),
+        (c, s) => _paintIcon(c, s, Icons.location_on, destinationColor),
+      );
+    });
+    if (!mounted) return;
+    _filled = true;
+    _update(null);
+  }
+
+  /// The map can go away or change its style at any moment. Then the call has
+  /// nothing to do any more, and the next style brings everything back.
+  Future<void> _guard(Future<void> Function() call) async {
+    try {
+      await call();
+    } catch (e) {
+      if (kDebugMode) debugPrint('map: $e');
+    }
+  }
+
+  void _set(String source, Map<String, Object?> shapes) {
+    if (!_filled) return;
+    unawaited(
+      _guard(() async => _controller?.setGeoJsonSource(source, shapes.cast())),
+    );
+  }
+
+  /// Sends what has changed since [old], or everything.
+  void _update(RideMap? old) {
+    final map = widget.map;
+    if (!identical(old?.route, map.route)) {
+      _setLine(MapSource.route, map.route, animated: map.drawLines);
+    }
+    if (!identical(old?.track, map.track)) {
+      _setLine(MapSource.track, map.track, animated: map.drawLines);
+    }
+    if (!identical(old?.trackEnd, map.trackEnd)) {
+      _setLine(MapSource.trackEnd, map.trackEnd, animated: false);
+    }
+    if (old == null ||
+        old.start != map.start ||
+        old.destination != map.destination ||
+        !listEquals(old.vias, map.vias)) {
+      unawaited(_setPlaces(map));
+    }
+    if (old == null ||
+        old.position != map.position ||
+        old.heading != map.heading) {
+      _set(
+        MapSource.position,
+        pointShapes([
+          if (map.position case final p?)
+            (
+              lat: p.latitude,
+              lon: p.longitude,
+              icon: map.heading == null ? 'position' : 'heading',
+              anchor: 'center',
+              heading: map.heading ?? 0,
+            ),
+        ]),
+      );
+    }
+  }
+
+  void _setLine(String source, List<LatLng> points, {required bool animated}) {
+    final all = [for (final p in points) (p.latitude, p.longitude)];
+    const steps = 14;
+    final duration = motion(context, 800);
+    if (!animated || all.length < steps * 2 || duration == Duration.zero) {
+      _set(source, lineShape(all));
+      return;
+    }
+    // Grows in a few steps. More would only keep the map busy.
+    _drawing?.cancel();
+    var step = 0;
+    _drawing = Timer.periodic(duration ~/ steps, (timer) {
+      step++;
+      final part = Curves.easeInOut.transform(step / steps);
+      _set(source, lineShape(all.sublist(0, (all.length * part).ceil())));
+      if (step == steps) timer.cancel();
+    });
+  }
+
+  Future<void> _setPlaces(RideMap map) async {
+    for (var i = 1; i <= map.vias.length; i++) {
+      await _guard(
+        () => _addImage(
+          'via$i',
+          const Size(28, 28),
+          (c, s) => _paintNumber(c, s, i),
+        ),
+      );
+    }
+    if (!mounted || !identical(map, widget.map) && map.vias.isNotEmpty) {
+      // Newer places are on their way.
+      if (!mounted) return;
+      map = widget.map;
+    }
+    _set(
+      MapSource.places,
+      pointShapes([
+        if (map.start case final p?)
+          (
+            lat: p.latitude,
+            lon: p.longitude,
+            icon: 'start',
+            anchor: 'center',
+            heading: 0,
+          ),
+        for (final (i, p) in map.vias.indexed)
+          (
+            lat: p.latitude,
+            lon: p.longitude,
+            icon: 'via${i + 1}',
+            anchor: 'center',
+            heading: 0,
+          ),
+        if (map.destination case final p?)
+          (
+            lat: p.latitude,
+            lon: p.longitude,
+            icon: 'destination',
+            anchor: 'bottom',
+            heading: 0,
+          ),
+      ]),
+    );
+  }
+
+  Future<void> _addImage(
+    String name,
+    Size size,
+    void Function(Canvas, Size) paint,
+  ) async {
+    if (!_images.add(name)) return;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final recorder = ui.PictureRecorder();
+    paint(Canvas(recorder)..scale(ratio), size);
+    final image = await recorder.endRecording().toImage(
+      (size.width * ratio).ceil(),
+      (size.height * ratio).ceil(),
+    );
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    await _controller?.addImage(name, png!.buffer.asUint8List(), false, ratio);
+  }
+
+  static void _text(Canvas canvas, Size size, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(
+      canvas,
+      Offset(
+        (size.width - painter.width) / 2,
+        (size.height - painter.height) / 2,
+      ),
+    );
+  }
+
+  static void _paintIcon(
+    Canvas canvas,
+    Size size,
+    IconData icon,
+    Color color,
+  ) => _text(
+    canvas,
+    size,
+    String.fromCharCode(icon.codePoint),
+    TextStyle(
+      fontSize: size.height - 4,
+      height: 1,
+      fontFamily: icon.fontFamily,
+      package: icon.fontPackage,
+      color: color,
+      shadows: const [Shadow(color: Colors.white, blurRadius: 5)],
+    ),
+  );
+
+  static void _paintNumber(Canvas canvas, Size size, int number) {
+    _disc(canvas, size, const Color(0xFF6A3FA0), 2);
+    _text(
+      canvas,
+      size,
+      '$number',
+      const TextStyle(
+        fontSize: 13,
+        color: Colors.white,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+  }
+
+  static void _disc(Canvas canvas, Size size, Color color, double edge) {
+    final center = size.center(Offset.zero);
+    canvas
+      ..drawCircle(center, size.width / 2, Paint()..color = Colors.white)
+      ..drawCircle(center, size.width / 2 - edge, Paint()..color = color);
+  }
+
+  static void _paintPosition(Canvas canvas, Size size, {bool heading = false}) {
+    _disc(canvas, size, routeColor, 3);
+    if (!heading) return;
+    final center = size.center(Offset.zero);
+    canvas.drawPath(
+      Path()
+        ..moveTo(center.dx, center.dy - 9)
+        ..lineTo(center.dx + 7, center.dy + 8)
+        ..lineTo(center.dx, center.dy + 4)
+        ..lineTo(center.dx - 7, center.dy + 8)
+        ..close(),
+      Paint()..color = Colors.white,
+    );
+  }
+
+  /// Points to the right, along the line.
+  static void _paintArrow(Canvas canvas, Size size) => canvas.drawPath(
+    Path()
+      ..moveTo(size.width * 0.35, size.height * 0.28)
+      ..lineTo(size.width * 0.65, size.height * 0.5)
+      ..lineTo(size.width * 0.35, size.height * 0.72),
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round,
+  );
+
+  @override
+  double get zoom => (_controller?.cameraPosition?.zoom ?? 0) + _zoomOffset;
+
+  static gl.LatLng _gl(LatLng p) => gl.LatLng(p.latitude, p.longitude);
+
+  @override
+  void move(LatLng position, double zoom) => unawaited(
+    _guard(
+      () async => _controller?.moveCamera(
+        gl.CameraUpdate.newLatLngZoom(_gl(position), zoom - _zoomOffset),
+      ),
+    ),
+  );
+
+  @override
+  void follow(LatLng position, double zoom, double bearing) => unawaited(
+    _guard(
+      () async => _controller?.animateCamera(
+        gl.CameraUpdate.newCameraPosition(
+          gl.CameraPosition(
+            target: _gl(position),
+            zoom: zoom - _zoomOffset,
+            bearing: bearing,
+            tilt: _tilt,
+          ),
+        ),
+        // Not the whole second until the next position, to save battery.
+        duration: motion(context, 500),
+      ),
+    ),
+  );
+
+  @override
+  void fit(List<LatLng> points, EdgeInsets padding) {
+    if (points.isEmpty) return;
+    final south = points.map((p) => p.latitude).reduce(min);
+    final north = points.map((p) => p.latitude).reduce(max);
+    final west = points.map((p) => p.longitude).reduce(min);
+    final east = points.map((p) => p.longitude).reduce(max);
+    if (north - south < 0.001 && east - west < 0.001) {
+      return move(LatLng((south + north) / 2, (west + east) / 2), 17);
+    }
+    unawaited(
+      _guard(
+        () async => _controller?.moveCamera(
+          gl.CameraUpdate.newLatLngBounds(
+            gl.LatLngBounds(
+              southwest: gl.LatLng(south, west),
+              northeast: gl.LatLng(north, east),
+            ),
+            left: padding.left,
+            top: padding.top,
+            right: padding.right,
+            bottom: padding.bottom,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final map = widget.map;
+    final style = _style;
+    final first = map.fit.firstOrNull ?? map.position;
+    return Stack(
+      children: [
+        if (style == null)
+          ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: const SizedBox.expand(),
+          )
+        else
+          Listener(
+            // A finger that moves on the map: the user looks around.
+            onPointerMove: (e) {
+              if (e.delta.distance > 1) map.onMoved?.call();
+            },
+            child: gl.MapLibreMap(
+              styleString: style,
+              initialCameraPosition: gl.CameraPosition(
+                target: _gl(first ?? RideMap.germany),
+                zoom: (first == null ? 6 : 14) - _zoomOffset,
+              ),
+              onMapCreated: _onCreated,
+              onStyleLoadedCallback: _onStyle,
+              trackCameraPosition: true,
+              tiltGesturesEnabled: false,
+              attributionEnabled: false,
+              minMaxZoomPreference: const gl.MinMaxZoomPreference(3, 19),
+              // The app draws with its own layers, not with annotations.
+              annotationOrder: const [],
+              gestureRecognizers: {
+                Factory<OneSequenceGestureRecognizer>(
+                  EagerGestureRecognizer.new,
+                ),
+              },
+              onMapLongClick: map.onLongPress == null
+                  ? null
+                  : (_, p) => map.onLongPress!(LatLng(p.latitude, p.longitude)),
+            ),
+          ),
+        const Positioned(
+          right: 0,
+          bottom: 0,
+          child: MapCredit(vectorMapAttribution),
+        ),
+      ],
+    );
+  }
+}

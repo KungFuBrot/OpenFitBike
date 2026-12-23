@@ -13,6 +13,7 @@ import 'services/health_source.dart';
 import 'services/heart_rate_sensor.dart';
 import 'services/location_source.dart';
 import 'services/routing.dart';
+import 'services/style_store.dart';
 
 /// Everything the screens work with.
 class AppServices {
@@ -37,6 +38,7 @@ class AppServices {
   late final TourLibrary library;
   late final TrendsController trends;
   final settings = UserSettings();
+  final styles = StyleStore();
   late final Recorder recorder;
   late final NavigationController navigation;
 

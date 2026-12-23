@@ -92,6 +92,16 @@ void main() {
       expect(meanPower(estimatePower(track, rider)), closeTo(flat, 12));
     });
 
+    test('depends on the bike', () {
+      double watts(BikeKind bike) => meanPower(
+        estimatePower(ride(25 / 3.6), Body(weight: 75, bike: bike)),
+      )!;
+      expect(watts(BikeKind.road), closeTo(105, 2));
+      expect(watts(BikeKind.gravel), closeTo(137, 2));
+      expect(watts(BikeKind.trekking), closeTo(160, 2));
+      expect(watts(BikeKind.mountain), closeTo(193, 2));
+    });
+
     test('needs a weight and a bike without a motor', () {
       expect(estimatePower(ride(v), const Body()), isEmpty);
       const electric = Body(weight: 75, bike: BikeKind.electric);
@@ -169,20 +179,36 @@ void main() {
         s.birthYear = 1980;
         s.sex = Sex.female;
         s.bike = BikeKind.road;
+        s.bikeWeights = {BikeKind.gravel: 13.5};
         s.height = 175;
       });
+      Tour on(DateTime day, [BikeKind? bike]) => Tour(
+        id: '$day',
+        name: '',
+        sport: Sport.cycling,
+        start: day,
+        bike: bike,
+      );
 
       final loaded = UserSettings();
       await loaded.load();
       expect(loaded.weights.map((w) => w.kilograms), [85, 81.5]);
       expect(loaded.weight, 81.5);
-      expect(loaded.bodyAt(DateTime(2026, 2)).weight, 85);
-      expect(loaded.bodyAt(DateTime(2026, 4)).weight, 81.5);
-      expect(loaded.bodyAt(DateTime(2025)).weight, 85, reason: 'first entry');
-      expect(loaded.bodyAt(DateTime(2026)).age, 46);
+      expect(loaded.bodyFor(on(DateTime(2026, 2))).weight, 85);
+      expect(loaded.bodyFor(on(DateTime(2026, 4))).weight, 81.5);
+      expect(
+        loaded.bodyFor(on(DateTime(2025))).weight,
+        85,
+        reason: 'first entry',
+      );
+      expect(loaded.bodyFor(on(DateTime(2026))).age, 46);
       expect(loaded.sex, Sex.female);
       expect(loaded.height, 175);
-      expect(loaded.bodyAt(DateTime(2026)).bikeWeight, 9);
+      // Each tour counts with its own bike, no matter which was used last.
+      final gravel = loaded.bodyFor(on(DateTime(2026), BikeKind.gravel));
+      expect(gravel.bike, BikeKind.gravel);
+      expect(gravel.bikeWeight, 13.5);
+      expect(loaded.bodyFor(on(DateTime(2026))).bikeWeight, 9);
       await loaded.removeWeight(loaded.weights.last);
       expect(loaded.weight, 85);
       expect(bodyMassIndex(81, 180), 25);

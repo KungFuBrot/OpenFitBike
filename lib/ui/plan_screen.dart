@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,12 +25,11 @@ class PlanScreen extends StatefulWidget {
 
 class _PlanScreenState extends State<PlanScreen> {
   late final _services = Services.of(context);
-  final _map = MapController();
+  final _map = RideMapController();
 
   /// Keeps the map when the layout changes.
   final _mapKey = GlobalKey();
   static const _minHeight = 640.0;
-  bool _mapReady = false;
 
   /// Null stands for the current position.
   Place? _start;
@@ -59,7 +57,7 @@ class _PlanScreenState extends State<PlanScreen> {
       final here = (await _services.location.current())?.position;
       if (here == null || !mounted) return;
       setState(() => _here = here);
-      if (_mapReady && _route == null) _map.move(here, 14);
+      if (_route == null) _map.move(here, 14);
     });
   }
 
@@ -75,7 +73,6 @@ class _PlanScreenState extends State<PlanScreen> {
   @override
   void dispose() {
     _services.settings.removeListener(_onSport);
-    _map.dispose();
     super.dispose();
   }
 
@@ -142,14 +139,8 @@ class _PlanScreenState extends State<PlanScreen> {
   void _show(PlannedRoute route) {
     // The summary below makes the map smaller, so wait for the new size.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_mapReady) return;
-      _map.fitCamera(
-        CameraFit.coordinates(
-          coordinates: route.points,
-          padding: const EdgeInsets.fromLTRB(40, 56, 40, 40),
-          maxZoom: 17,
-        ),
-      );
+      if (!mounted) return;
+      _map.fit(route.points, const EdgeInsets.fromLTRB(40, 56, 40, 40));
     });
   }
 
@@ -240,7 +231,7 @@ class _PlanScreenState extends State<PlanScreen> {
   void _placeChanged(Place? place) {
     _calculate();
     // Without a route the map shows the new place.
-    if (_missing != null && place != null && _mapReady) {
+    if (_missing != null && place != null) {
       _map.move(place.position, 14);
     }
   }
@@ -304,6 +295,7 @@ class _PlanScreenState extends State<PlanScreen> {
     if (_record && !_services.recorder.active) {
       final recording = await _services.recorder.start(
         sport: route.sport,
+        bike: _services.settings.bike,
         name: route.tourName,
       );
       if (!mounted) return;
@@ -358,6 +350,7 @@ class _PlanScreenState extends State<PlanScreen> {
           final map = RideMap(
             key: _mapKey,
             controller: _map,
+            sport: _sport,
             route: route?.points ?? const [],
             drawLines: true,
             start: route?.points.first ?? _start?.position,
@@ -366,8 +359,11 @@ class _PlanScreenState extends State<PlanScreen> {
             position: _here,
             onLongPress: _pickOnMap,
             onReady: () {
-              _mapReady = true;
-              if (_here case final here?) _map.move(here, 14);
+              if (_route case final route?) {
+                _show(route);
+              } else if (_here case final here?) {
+                _map.move(here, 14);
+              }
             },
           );
           final below = [

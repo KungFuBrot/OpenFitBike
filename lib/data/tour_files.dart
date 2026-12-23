@@ -64,6 +64,7 @@ abstract final class TourFiles {
           'id': data.tour.id,
           'name': data.tour.name,
           'sport': data.tour.sport.name,
+          'bike': data.tour.bike?.name,
           'start': data.tour.start.toUtc().toIso8601String(),
           'end': data.tour.end?.toUtc().toIso8601String(),
           'trackColumns': [
@@ -254,6 +255,7 @@ abstract final class TourFiles {
           id: t['id'] as String,
           name: t['name'] as String,
           sport: Sport.parse(t['sport'] as String?),
+          bike: BikeKind.values.asNameMap()[t['bike']],
           start: start,
           end: end,
         );

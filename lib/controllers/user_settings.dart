@@ -17,9 +17,22 @@ enum Appearance {
   final String label;
 }
 
+/// Which map is shown.
+enum MapKind {
+  vector('Neu', 'Gestochen scharf, mit hervorgehobenen Rad- und Wanderwegen'),
+  classic('Klassisch', 'Fertige Kartenbilder von OpenStreetMap');
+
+  const MapKind(this.label, this.description);
+  final String label;
+  final String description;
+}
+
 /// Choices and body data of the user. They stay on the phone.
 class UserSettings extends ChangeNotifier {
   Appearance appearance = Appearance.system;
+
+  /// In a browser, dialogs above the new map would not get any clicks.
+  MapKind map = kIsWeb ? MapKind.classic : MapKind.vector;
 
   /// The sport chosen last.
   Sport sport = Sport.cycling;
@@ -33,10 +46,11 @@ class UserSettings extends ChangeNotifier {
   /// Measured maximum heart rate, null when only the age is known.
   int? measuredMaxHeartRate;
 
+  /// The bike used last. Each tour remembers its own.
   BikeKind bike = BikeKind.trekking;
 
-  /// Kilograms, null for the usual weight of [bike].
-  double? bikeWeight;
+  /// Kilograms, for the kinds that differ from the usual weight.
+  Map<BikeKind, double> bikeWeights = const {};
 
   /// All entries, oldest first.
   List<BodyWeight> weights = const [];
@@ -51,25 +65,26 @@ class UserSettings extends ChangeNotifier {
         null => null,
       };
 
-  /// The body data at [time]. A tour before the first weight entry uses that
-  /// first entry.
-  Body bodyAt(DateTime time) {
+  /// The body data at the time of [tour], with its bike. A tour before the
+  /// first weight entry uses that first entry.
+  Body bodyFor(Tour tour) {
     final entry =
-        weights.where((w) => !w.time.isAfter(time)).lastOrNull ??
+        weights.where((w) => !w.time.isAfter(tour.start)).lastOrNull ??
         weights.firstOrNull;
+    final kind = tour.bike ?? bike;
     return Body(
       weight: entry?.kilograms,
-      age: birthYear == null ? null : time.year - birthYear!,
+      age: birthYear == null ? null : tour.start.year - birthYear!,
       sex: sex,
-      bike: bike,
-      bikeWeight: bikeWeight,
+      bike: kind,
+      bikeWeight: bikeWeights[kind],
     );
   }
 
   /// Calories of a tour: measured, or estimated from the body data.
   ({double kilocalories, bool estimated})? energyOf(Tour tour) {
     if (tour.energy case final e?) return (kilocalories: e, estimated: false);
-    final e = estimateEnergy(tour, bodyAt(tour.start));
+    final e = estimateEnergy(tour, bodyFor(tour));
     return e == null ? null : (kilocalories: e, estimated: true);
   }
 
@@ -78,6 +93,7 @@ class UserSettings extends ChangeNotifier {
     appearance =
         Appearance.values.asNameMap()[prefs.getString('appearance')] ??
         Appearance.system;
+    map = MapKind.values.asNameMap()[prefs.getString('map')] ?? map;
     sport = Sport.parse(prefs.getString('sport'));
     birthYear = prefs.getInt('birthYear');
     sex = Sex.values.asNameMap()[prefs.getString('sex')] ?? Sex.unknown;
@@ -86,7 +102,10 @@ class UserSettings extends ChangeNotifier {
     bike =
         BikeKind.values.asNameMap()[prefs.getString('bike')] ??
         BikeKind.trekking;
-    bikeWeight = prefs.getDouble('bikeWeight');
+    bikeWeights = {
+      for (final kind in BikeKind.values)
+        kind: ?prefs.getDouble('bikeWeight.${kind.name}'),
+    };
     weights = [
       for (final w in jsonDecode(prefs.getString('weights') ?? '[]') as List)
         BodyWeight(
@@ -108,13 +127,16 @@ class UserSettings extends ChangeNotifier {
       final double v => prefs.setDouble(key, v),
     };
     await prefs.setString('appearance', appearance.name);
+    await prefs.setString('map', map.name);
     await prefs.setString('sport', sport.name);
     await number('birthYear', birthYear);
     await prefs.setString('sex', sex.name);
     await number('height', height);
     await number('maxHeartRate', measuredMaxHeartRate);
     await prefs.setString('bike', bike.name);
-    await number('bikeWeight', bikeWeight);
+    for (final kind in BikeKind.values) {
+      await number('bikeWeight.${kind.name}', bikeWeights[kind]);
+    }
     await prefs.setString(
       'weights',
       jsonEncode([
@@ -124,6 +146,8 @@ class UserSettings extends ChangeNotifier {
   }
 
   Future<void> chooseSport(Sport value) => update((s) => s.sport = value);
+
+  Future<void> chooseBike(BikeKind value) => update((s) => s.bike = value);
 
   /// Adds entries to the weight log. There is one per day, and a later entry
   /// replaces an earlier one.

@@ -127,7 +127,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       );
     }
-    await _services.library.completeSummaries();
+    await _services.library.completeSummaries(_services.settings.bike);
     await _services.library.refreshRecent();
   }
 

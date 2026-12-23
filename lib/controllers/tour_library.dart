@@ -88,19 +88,27 @@ class TourLibrary extends ChangeNotifier {
     }
   }
 
-  /// Adds what newer app versions know about a tour to older ones.
-  Future<void> completeSummaries() async {
+  /// Adds what newer app versions know about a tour to older ones. Bike tours
+  /// without a bike, such as imported ones, get [bike].
+  Future<void> completeSummaries(BikeKind bike) async {
     final old = tours
         .where(
           (t) =>
-              t.outline == null || t.heartSeconds == null || t.maxSpeed == null,
+              t.outline == null ||
+              t.heartSeconds == null ||
+              t.maxSpeed == null ||
+              (t.sport == Sport.cycling && t.bike == null),
         )
         .toList();
     for (final tour in old) {
       final data = await _store.load(tour.id);
       if (data == null) continue;
       await _store.saveTour(
-        await summarizeAside(data.tour, data.track, data.health),
+        await summarizeAside(
+          data.tour.copyWith(bike: data.tour.bike ?? bike),
+          data.track,
+          data.health,
+        ),
       );
     }
     if (old.isNotEmpty) await reload();
@@ -117,6 +125,11 @@ class TourLibrary extends ChangeNotifier {
         data.health,
       ),
     );
+    await reload();
+  }
+
+  Future<void> changeBike(Tour tour, BikeKind bike) async {
+    await _store.saveTour(tour.copyWith(bike: bike));
     await reload();
   }
 

@@ -15,29 +15,6 @@ enum Sex {
   final String label;
 }
 
-/// Kinds of bikes with usual values for air drag (drag area in square metres),
-/// rolling resistance and weight in kilograms. Assumptions, not measurements.
-enum BikeKind {
-  road('Rennrad', dragArea: 0.36, rolling: 0.005, weight: 9),
-  trekking('Trekkingrad', dragArea: 0.55, rolling: 0.007, weight: 16),
-  mountain('Mountainbike', dragArea: 0.56, rolling: 0.012, weight: 14),
-  electric('E-Bike', dragArea: 0.55, rolling: 0.008, weight: 25);
-
-  const BikeKind(
-    this.label, {
-    required this.dragArea,
-    required this.rolling,
-    required this.weight,
-  });
-  final String label;
-  final double dragArea;
-  final double rolling;
-  final double weight;
-
-  /// With a motor, speed says nothing about the rider's power.
-  bool get hasMotor => this == electric;
-}
-
 /// What the estimates need to know about the user at the time of a tour.
 class Body {
   const Body({

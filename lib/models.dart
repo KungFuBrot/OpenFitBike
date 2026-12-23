@@ -146,6 +146,7 @@ class Tour {
     this.energy,
     this.heartSeconds,
     this.maxSpeed,
+    this.outline,
   });
 
   final String id;
@@ -178,6 +179,10 @@ class Tour {
   /// app has added it.
   final double? maxSpeed;
 
+  /// Rough shape of the way for the list. Null for tours saved by version 1.2
+  /// or older until the app has added it.
+  final List<LatLng>? outline;
+
   Duration get duration => (end ?? start).difference(start);
 
   /// Metres per second while moving.
@@ -198,6 +203,7 @@ class Tour {
     energy: energy,
     heartSeconds: heartSeconds,
     maxSpeed: maxSpeed,
+    outline: outline,
   );
 }
 

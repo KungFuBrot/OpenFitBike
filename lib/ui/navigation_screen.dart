@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../services.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
 import 'stat_grid.dart';
@@ -279,7 +280,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
     };
     final background = off ? scheme.errorContainer : scheme.primaryContainer;
     final ink = off ? scheme.onErrorContainer : scheme.onPrimaryContainer;
-    return ColoredBox(
+    return AnimatedContainer(
+      duration: motion(context, 300),
       color: background,
       child: SafeArea(
         bottom: false,
@@ -287,7 +289,21 @@ class _NavigationScreenState extends State<NavigationScreen> {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(icon, size: 56, color: ink),
+              // A new instruction pops in, so that it is noticed.
+              AnimatedSwitcher(
+                duration: motion(context, 300),
+                switchInCurve: Curves.easeOutBack,
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: animation,
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: Icon(
+                  icon,
+                  key: ValueKey((icon, turn?.pointIndex)),
+                  size: 56,
+                  color: ink,
+                ),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(

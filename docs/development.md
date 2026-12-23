@@ -46,6 +46,23 @@
 
 **Public services.** Map tiles, search and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
 
+## Speed
+
+Measured with `flutter test benchmark/screens_benchmark.dart` and a tour of four hours. Debug mode on a computer, so only good for comparing. Not yet measured on a phone.
+
+| | Before | After |
+|---|---|---|
+| One second of recording | 278 ms | 38 ms |
+| Drawing the page of the tour again | 339 ms | 49 ms |
+
+What keeps it fast:
+
+- Tabs open on first use, and hidden tabs rest (`FadingTabs`, `VisibleBuilder`). Before, all five pages were built again every second.
+- The way on the map is simplified to 2 m, and its layer is only rebuilt when points change.
+- `TourView` prepares the page of a tour once, for long tours in another isolate.
+- Nothing animates all the time during a tour, because that would cost battery. Only the heart on the live page keeps beating, and only while it is visible.
+- With reduced motion switched on in Android, the app skips its animations.
+
 ## Limits
 
 - Planning, search and new routes need internet. A running navigation continues without it, but only map parts seen before are shown.

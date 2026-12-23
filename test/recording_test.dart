@@ -242,6 +242,7 @@ void main() {
     await tours.completeSummaries();
     expect(tours.tours.single.heartSeconds, {120: 60});
     expect(tours.tours.single.maxSpeed, 0);
+    expect(tours.tours.single.outline, isEmpty);
     expect((await updated.load('a'))!.health.length, 7);
     await updated.close();
     folder.deleteSync(recursive: true);

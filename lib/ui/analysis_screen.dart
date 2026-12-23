@@ -8,6 +8,7 @@ import 'bar_chart.dart';
 import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'visible_builder.dart';
@@ -75,6 +76,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     ),
   );
 
+  static Stat _kilometres(String label, double metres) =>
+      Stat(label, formatKilometres(metres), amount: (metres, formatKilometres));
+
   List<Widget> _tours(BuildContext context) {
     final theme = Theme.of(context);
     final all = _services.library.tours;
@@ -137,11 +141,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       const SizedBox(height: 16),
       Text('Kilometer', style: theme.textTheme.titleSmall),
       StatGrid([
-        Stat('Heute', formatKilometres(sums.today)),
-        Stat('Diese Woche', formatKilometres(sums.week)),
-        Stat('Dieser Monat', formatKilometres(sums.month)),
-        Stat('Dieses Jahr', formatKilometres(sums.year)),
-        Stat('Insgesamt', formatKilometres(sums.all)),
+        _kilometres('Heute', sums.today),
+        _kilometres('Diese Woche', sums.week),
+        _kilometres('Dieser Monat', sums.month),
+        _kilometres('Dieses Jahr', sums.year),
+        _kilometres('Insgesamt', sums.all),
       ]),
       const SizedBox(height: 8),
       Row(
@@ -186,22 +190,38 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         ],
       ),
       const SizedBox(height: 16),
-      Text(periods[selected].label, style: theme.textTheme.titleMedium),
-      const SizedBox(height: 4),
-      if (now.tours.isEmpty)
-        const Text('Keine Touren in dieser Zeit.')
-      else ...[
-        StatGrid([
-          Stat('Touren', '${now.tours.length}'),
-          Stat('Strecke', formatDistance(now.distance)),
-          Stat('In Bewegung', formatRoughDuration(now.moving)),
-          Stat('Anstieg', '${formatNumber(now.ascent.roundToDouble())} m'),
-          if (energy != null) Stat('Energie', formatEnergy(energy)),
-          if (heart != null) Stat('Ø Puls', '${heart.round()} bpm'),
-        ]),
-        const SizedBox(height: 16),
-        ZoneBars(now.heartSeconds),
-      ],
+      AnimatedSwitcher(
+        duration: motion(context, 250),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topLeft,
+          children: [...previous, ?current],
+        ),
+        child: Column(
+          key: ValueKey((periods[selected].start, _kind, _sport)),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(periods[selected].label, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            if (now.tours.isEmpty)
+              const Text('Keine Touren in dieser Zeit.')
+            else ...[
+              StatGrid([
+                Stat('Touren', '${now.tours.length}'),
+                Stat('Strecke', formatDistance(now.distance)),
+                Stat('In Bewegung', formatRoughDuration(now.moving)),
+                Stat(
+                  'Anstieg',
+                  '${formatNumber(now.ascent.roundToDouble())} m',
+                ),
+                if (energy != null) Stat('Energie', formatEnergy(energy)),
+                if (heart != null) Stat('Ø Puls', '${heart.round()} bpm'),
+              ]),
+              const SizedBox(height: 16),
+              ZoneBars(now.heartSeconds),
+            ],
+          ],
+        ),
+      ),
     ];
   }
 

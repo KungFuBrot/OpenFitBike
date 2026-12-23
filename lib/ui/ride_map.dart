@@ -4,9 +4,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import 'motion.dart';
 
 const routeColor = Color(0xFF257DE0);
 const trackColor = Color(0xFFF47230);
+const startColor = Color(0xFF008A17);
+const destinationColor = Color(0xFFC62828);
 
 /// The map with an optional planned route, ridden track and markers.
 class RideMap extends StatelessWidget {
@@ -24,6 +27,7 @@ class RideMap extends StatelessWidget {
     this.onLongPress,
     this.onReady,
     this.onMoved,
+    this.drawLines = false,
   });
 
   final MapController? controller;
@@ -44,6 +48,10 @@ class RideMap extends StatelessWidget {
 
   /// Called when the user moves the map by hand.
   final VoidCallback? onMoved;
+
+  /// Lets a new line grow from its start. Not for the way during a tour, which
+  /// changes every second.
+  final bool drawLines;
 
   static const _germany = LatLng(51.2, 10.4);
 
@@ -105,12 +113,11 @@ class RideMap extends StatelessWidget {
       ),
       children: [
         if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
-        if (route.length > 1) _Line(route, routeColor),
-        if (track.length > 1) _Line(track, trackColor),
+        if (route.length > 1) _Line(route, routeColor, animated: drawLines),
+        if (track.length > 1) _Line(track, trackColor, animated: drawLines),
         MarkerLayer(
           markers: [
-            if (start case final p?)
-              _pin(p, Icons.trip_origin, const Color(0xFF008A17)),
+            if (start case final p?) _pin(p, Icons.trip_origin, startColor),
             for (final (i, p) in vias.indexed)
               Marker(
                 point: p,
@@ -120,7 +127,7 @@ class RideMap extends StatelessWidget {
                 child: ViaNumber(i + 1),
               ),
             if (destination case final p?)
-              _pin(p, Icons.location_on, const Color(0xFFC62828)),
+              _pin(p, Icons.location_on, destinationColor),
             if (position case final p?)
               Marker(
                 point: p,
@@ -139,36 +146,71 @@ class RideMap extends StatelessWidget {
 /// A line on the map. Keeps its layer while the points stay the same, because
 /// flutter_map calculates a new layer from scratch.
 class _Line extends StatefulWidget {
-  const _Line(this.points, this.color);
+  const _Line(this.points, this.color, {required this.animated});
   final List<LatLng> points;
   final Color color;
+  final bool animated;
 
   @override
   State<_Line> createState() => _LineState();
 }
 
-class _LineState extends State<_Line> {
+class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
+  late final _drawn = AnimationController(vsync: this);
   Widget? _layer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_drawn.duration == null) _draw();
+  }
+
+  void _draw() {
+    _layer = null;
+    _drawn.duration = widget.animated ? motion(context, 900) : Duration.zero;
+    _drawn.forward(from: 0);
+  }
 
   @override
   void didUpdateWidget(_Line old) {
     super.didUpdateWidget(old);
-    if (!identical(old.points, widget.points) || old.color != widget.color) {
+    if (!identical(old.points, widget.points)) {
+      _draw();
+    } else if (old.color != widget.color) {
       _layer = null;
     }
   }
 
   @override
-  Widget build(BuildContext context) => _layer ??= PolylineLayer(
+  void dispose() {
+    _drawn.dispose();
+    super.dispose();
+  }
+
+  PolylineLayer _lineOf(List<LatLng> points) => PolylineLayer(
     polylines: [
       Polyline(
-        points: widget.points,
+        points: points,
         color: widget.color,
         strokeWidth: 5,
         borderColor: Colors.white,
         borderStrokeWidth: 2,
       ),
     ],
+  );
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _drawn,
+    builder: (_, _) {
+      if (_drawn.isCompleted) return _layer ??= _lineOf(widget.points);
+      final count =
+          (Curves.easeInOut.transform(_drawn.value) * widget.points.length)
+              .ceil();
+      return count < 2
+          ? const SizedBox.shrink()
+          : _lineOf(widget.points.sublist(0, count));
+    },
   );
 }
 

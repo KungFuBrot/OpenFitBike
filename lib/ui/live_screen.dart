@@ -10,6 +10,7 @@ import '../services/heart_rate_sensor.dart';
 import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'sensor_sheet.dart';
 import 'stat_grid.dart';
 import 'visible_builder.dart';
@@ -82,24 +83,35 @@ class _HeartRateCard extends StatelessWidget {
     final history = live.heartChart;
     final age = heart == null ? null : DateTime.now().difference(heart.time);
     final isLive = age != null && age <= LiveController.live;
-    return Card(
+    final red = ChartColors.heartRate(context);
+    return AnimatedContainer(
+      duration: motion(context, 500),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              red.withValues(alpha: isLive ? 0.22 : 0),
+              theme.colorScheme.surfaceContainerLow,
+            ),
+            theme.colorScheme.surfaceContainerLow,
+          ],
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
               children: [
-                Icon(
-                  Icons.favorite,
-                  size: 28,
-                  color: isLive
-                      ? ChartColors.heartRate(context)
-                      : theme.colorScheme.outline,
+                BeatingHeart(
+                  beatsPerMinute: isLive ? heart!.value.round() : null,
+                  color: isLive ? red : theme.colorScheme.outline,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 16),
                 Text(
                   heart == null ? '–' : '${heart.value.round()}',
                   style: theme.textTheme.displayLarge,
@@ -259,6 +271,7 @@ class _HealthConnectCard extends StatelessWidget {
                           kind.isAmount ? '${kind.label} heute' : kind.label,
                           '${formatNumber(s.value)} ${kind.unit}'.trim(),
                           note: formatAge(DateTime.now().difference(s.time)),
+                          icon: _icon(kind),
                         ),
                   ]),
               ],
@@ -268,4 +281,15 @@ class _HealthConnectCard extends StatelessWidget {
       ),
     );
   }
+
+  static IconData _icon(HealthKind kind) => switch (kind) {
+    HealthKind.heartRate => Icons.favorite,
+    HealthKind.restingHeartRate => Icons.bedtime,
+    HealthKind.hrv => Icons.show_chart,
+    HealthKind.oxygen => Icons.water_drop,
+    HealthKind.respiratoryRate => Icons.air,
+    HealthKind.steps => Icons.directions_walk,
+    HealthKind.activeEnergy ||
+    HealthKind.totalEnergy => Icons.local_fire_department,
+  };
 }

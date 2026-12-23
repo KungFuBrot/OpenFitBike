@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../logic/chart_data.dart';
+import 'motion.dart';
 
 export '../logic/chart_data.dart';
 
@@ -56,8 +57,32 @@ class LineChart extends StatefulWidget {
   State<LineChart> createState() => _LineChartState();
 }
 
-class _LineChartState extends State<LineChart> {
+class _LineChartState extends State<LineChart>
+    with SingleTickerProviderStateMixin {
   double? _touchX;
+
+  /// Draws the line from left to right when the chart appears.
+  late final _drawn = AnimationController(vsync: this);
+  late final _reveal = CurvedAnimation(
+    parent: _drawn,
+    curve: Curves.easeInOutCubic,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_drawn.duration != null) return;
+    _drawn
+      ..duration = motion(context, 800)
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    _drawn.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +121,7 @@ class _LineChartState extends State<LineChart> {
                 formatY: widget.formatY,
                 maxGap: widget.maxGap,
                 touchX: _touchX,
+                reveal: _reveal,
               ),
             ),
           ),
@@ -117,7 +143,8 @@ class _LinePainter extends CustomPainter {
     required this.formatY,
     required this.maxGap,
     required this.touchX,
-  });
+    required this.reveal,
+  }) : super(repaint: reveal);
 
   final List<ChartPoint> points;
   final Color color;
@@ -129,6 +156,7 @@ class _LinePainter extends CustomPainter {
   final String Function(double) formatY;
   final double maxGap;
   final double? touchX;
+  final Animation<double> reveal;
 
   static const _left = 40.0;
   static const _right = 8.0;
@@ -171,23 +199,62 @@ class _LinePainter extends CustomPainter {
     last.paint(canvas, Offset(size.width - _right - last.width, labelY));
 
     final path = Path();
+    final area = Path();
+    final floor = _top + height;
+    var stretch = 0;
+    void closeArea(int last) {
+      if (last <= stretch) return;
+      area
+        ..lineTo(px(points[last].x), floor)
+        ..lineTo(px(points[stretch].x), floor)
+        ..close();
+    }
+
     for (var i = 0; i < points.length; i++) {
-      final p = points[i];
-      if (i == 0 || p.x - points[i - 1].x > maxGap) {
-        path.moveTo(px(p.x), py(p.y));
+      final at = Offset(px(points[i].x), py(points[i].y));
+      if (i == 0 || points[i].x - points[i - 1].x > maxGap) {
+        if (i > 0) closeArea(i - 1);
+        stretch = i;
+        path.moveTo(at.dx, at.dy);
+        area.moveTo(at.dx, at.dy);
       } else {
-        path.lineTo(px(p.x), py(p.y));
+        path.lineTo(at.dx, at.dy);
+        area.lineTo(at.dx, at.dy);
       }
     }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
+    closeArea(points.length - 1);
+    canvas
+      ..save()
+      ..clipRect(
+        Rect.fromLTRB(
+          0,
+          0,
+          _left + (width + _right) * reveal.value,
+          size.height,
+        ),
+      )
+      ..drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.22),
+              color.withValues(alpha: 0.02),
+            ],
+          ).createShader(Rect.fromLTWH(0, _top, size.width, height)),
+      )
+      ..drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      )
+      ..restore();
 
     final touched = touchX;
     if (touched == null) return;
@@ -238,5 +305,8 @@ class _LinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LinePainter old) =>
-      old.points != points || old.touchX != touchX || old.color != color;
+      old.points != points ||
+      old.touchX != touchX ||
+      old.color != color ||
+      old.ink != ink;
 }

@@ -7,6 +7,7 @@ import '../services.dart';
 import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'motion.dart';
 
 /// Time in each heart rate zone.
 class ZoneBars extends StatelessWidget {
@@ -80,9 +81,17 @@ class ZoneBars extends StatelessWidget {
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: FractionallySizedBox(
-                              widthFactor:
-                                  times[zone.index].inSeconds / longest,
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(
+                                begin: 0,
+                                end: times[zone.index].inSeconds / longest,
+                              ),
+                              duration: motion(context, 500 + 60 * zone.index),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, part, bar) => FractionallySizedBox(
+                                widthFactor: part,
+                                child: bar,
+                              ),
                               child: Container(
                                 height: 14,
                                 decoration: BoxDecoration(

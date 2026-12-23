@@ -1,6 +1,9 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:openfitbike/logic/geo.dart';
 import 'package:openfitbike/logic/stats.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/heart_rate_sensor.dart';
@@ -88,6 +91,33 @@ void main() {
           north(i, i * 5.0, elevation: i < 50 ? 40 : 86),
       ]);
       expect(s.ascent, 0);
+    });
+  });
+
+  group('simplified ways', () {
+    final wave = [
+      for (var i = 0; i < 5000; i++)
+        LatLng(52 + i * 1e-5, 13 + 0.001 * sin(i / 90)),
+    ];
+
+    test('stay within the tolerance and keep both ends', () {
+      final line = simplify(wave, 2);
+      expect(line.length, lessThan(wave.length ~/ 10));
+      expect(line.first, wave.first);
+      expect(line.last, wave.last);
+      for (final p in wave) {
+        final off = [
+          for (var i = 1; i < line.length; i++)
+            projectOnSegment(p, line[i - 1], line[i]).distance,
+        ].reduce(min);
+        expect(off, lessThan(2.1));
+      }
+    });
+
+    test('are small for a picture', () {
+      expect(outline(wave).length, inInclusiveRange(10, 60));
+      expect(outline(const []), isEmpty);
+      expect(outline([wave.first, wave.first, wave.first]).length, 2);
     });
   });
 

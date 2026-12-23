@@ -51,6 +51,17 @@ double bearingBetween(LatLng a, LatLng b) {
   return (distance: sqrt(x * x + y * y), fraction: t);
 }
 
+/// A rough shape of the way for a small picture, at most [limit] points.
+List<LatLng> outline(List<LatLng> points, {int limit = 60}) {
+  var tolerance = 5.0;
+  var result = simplify(points, tolerance);
+  while (result.length > limit) {
+    tolerance *= 2;
+    result = simplify(result, tolerance);
+  }
+  return result;
+}
+
 /// Leaves out points that lie at most [tolerance] metres beside the line
 /// between their neighbours (Douglas-Peucker).
 List<LatLng> simplify(List<LatLng> points, double tolerance) {

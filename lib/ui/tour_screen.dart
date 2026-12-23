@@ -174,6 +174,7 @@ class _TourScreenState extends State<TourScreen> {
               height: 260,
               child: RideMap(
                 track: view.line,
+                drawLines: true,
                 start: view.line.first,
                 destination: view.line.last,
                 fit: view.line,
@@ -217,7 +218,11 @@ class _TourScreenState extends State<TourScreen> {
     final tour = view.tour;
     final energy = _settings.energyOf(tour);
     return [
-      Stat('Strecke', formatDistance(tour.distance)),
+      Stat(
+        'Strecke',
+        formatDistance(tour.distance),
+        amount: (tour.distance, formatDistance),
+      ),
       Stat('Zeit', formatDuration(tour.duration)),
       Stat('In Bewegung', formatDuration(tour.moving)),
       Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),

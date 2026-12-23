@@ -91,7 +91,10 @@ class TourLibrary extends ChangeNotifier {
   /// Adds what newer app versions know about a tour to older ones.
   Future<void> completeSummaries() async {
     final old = tours
-        .where((t) => t.heartSeconds == null || t.maxSpeed == null)
+        .where(
+          (t) =>
+              t.outline == null || t.heartSeconds == null || t.maxSpeed == null,
+        )
         .toList();
     for (final tour in old) {
       final data = await _store.load(tour.id);

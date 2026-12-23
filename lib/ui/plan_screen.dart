@@ -359,6 +359,7 @@ class _PlanScreenState extends State<PlanScreen> {
             key: _mapKey,
             controller: _map,
             route: route?.points ?? const [],
+            drawLines: true,
             start: route?.points.first ?? _start?.position,
             destination: _destination?.position,
             vias: [for (final v in _vias) v.position],

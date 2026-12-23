@@ -254,6 +254,10 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     moving: stats.moving,
     ascent: stats.ascent,
     maxSpeed: stats.maxSpeed,
+    outline: outline([
+      for (final p in track)
+        if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) p.position,
+    ]),
     averageHeartRate: averageOverTime(heart),
     maxHeartRate: heart.isEmpty ? null : heart.map((s) => s.value).reduce(max),
     energy:

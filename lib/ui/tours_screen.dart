@@ -5,7 +5,9 @@ import '../models.dart';
 import '../services.dart';
 import 'export_sheet.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'ride_screen.dart';
+import 'route_thumbnail.dart';
 import 'sport_picker.dart';
 import 'tour_screen.dart';
 import 'visible_builder.dart';
@@ -78,44 +80,100 @@ class ToursScreen extends StatelessWidget {
           ],
         ),
         body: library.tours.isEmpty
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text(
-                    'Noch keine Touren. Starte eine unter „Unterwegs“ oder '
-                    'importiere eine GPX-Datei.',
-                    textAlign: TextAlign.center,
+            ? Center(
+                child: Entrance(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.route,
+                          size: 72,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Noch keine Touren. Starte eine unter „Unterwegs“ '
+                          'oder importiere eine GPX-Datei.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               )
             : ListView.separated(
+                padding: const EdgeInsets.all(16),
                 itemCount: library.tours.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) => _TourTile(library.tours[i]),
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, i) => Entrance(
+                  key: ValueKey(library.tours[i].id),
+                  index: i,
+                  child: _TourCard(library.tours[i]),
+                ),
               ),
       ),
     );
   }
 }
 
-class _TourTile extends StatelessWidget {
-  const _TourTile(this.tour);
+class _TourCard extends StatelessWidget {
+  const _TourCard(this.tour);
   final Tour tour;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final faint = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final heart = tour.averageHeartRate;
-    return ListTile(
-      leading: Icon(sportIcon(tour.sport)),
-      title: Text(tour.name),
-      subtitle: Text(
-        '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr\n'
-        '${[formatDistance(tour.distance), formatDuration(tour.duration), if (heart != null) 'Ø ${heart.round()} bpm'].join('  ·  ')}',
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => TourScreen(tour.id))),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              RouteThumbnail(
+                tour.outline ?? const [],
+                fallback: sportIcon(tour.sport),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tour.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                      style: faint,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        formatDistance(tour.distance),
+                        formatDuration(tour.duration),
+                        if (heart != null) 'Ø ${heart.round()} bpm',
+                      ].join('  ·  '),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(sportIcon(tour.sport), color: theme.colorScheme.primary),
+              const SizedBox(width: 4),
+            ],
+          ),
+        ),
       ),
-      isThreeLine: true,
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => TourScreen(tour.id))),
     );
   }
 }

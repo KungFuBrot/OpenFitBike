@@ -10,6 +10,7 @@ import '../logic/stats.dart';
 import '../models.dart';
 import '../services.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'navigation_screen.dart';
 import 'ride_map.dart';
 import 'sport_picker.dart';
@@ -229,27 +230,46 @@ class _RideScreenState extends State<RideScreen> {
 
   Widget _buildPanel(BuildContext context) {
     final tour = _recorder.tour;
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          if (tour != null)
-            _stats(tour)
-          else ...[
-            SportPicker(
-              sport: _services.settings.sport,
-              onChanged: _services.settings.chooseSport,
+          AnimatedSize(
+            duration: motion(context, 250),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: AnimatedSwitcher(
+              duration: motion(context, 250),
+              child: tour != null
+                  ? KeyedSubtree(
+                      key: const ValueKey('running'),
+                      child: _stats(tour),
+                    )
+                  : Column(
+                      key: const ValueKey('idle'),
+                      children: [
+                        SportPicker(
+                          sport: _services.settings.sport,
+                          onChanged: _services.settings.chooseSport,
+                        ),
+                        const SizedBox(height: 12),
+                        _hint(context),
+                      ],
+                    ),
             ),
-            const SizedBox(height: 12),
-            _hint(context),
-          ],
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
+                  // The colour glides from "start" to "stop".
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
+                    animationDuration: motion(context, 400),
+                    backgroundColor: tour == null ? null : scheme.error,
+                    foregroundColor: tour == null ? null : scheme.onError,
                   ),
                   onPressed: _recorder.busy
                       ? null

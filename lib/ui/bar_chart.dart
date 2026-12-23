@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'motion.dart';
+
 class Bar {
   const Bar(this.label, this.value, this.valueLabel);
 
@@ -14,7 +16,7 @@ class Bar {
 }
 
 /// Amounts per period. A tap selects a bar.
-class BarChart extends StatelessWidget {
+class BarChart extends StatefulWidget {
   const BarChart({
     super.key,
     required this.bars,
@@ -29,7 +31,24 @@ class BarChart extends StatelessWidget {
   final double height;
 
   @override
+  State<BarChart> createState() => _BarChartState();
+}
+
+class _BarChartState extends State<BarChart> {
+  /// The bars start flat and grow in the next frame.
+  bool _grown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _grown = true);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final BarChart(:bars, :selected, :onSelected, :height) = widget;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final highest = bars.map((b) => b.value).fold(0.0, max);
@@ -68,9 +87,11 @@ class BarChart extends StatelessWidget {
                                       )
                                     : null,
                               ),
-                              Container(
+                              AnimatedContainer(
+                                duration: motion(context, 350),
+                                curve: Curves.easeOutCubic,
                                 width: min(24, box.maxWidth - 6),
-                                height: highest == 0
+                                height: highest == 0 || !_grown
                                     ? 0
                                     : (box.maxHeight - 20) *
                                           bar.value /

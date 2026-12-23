@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:latlong2/latlong.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -18,7 +19,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -35,7 +36,8 @@ class SqliteStore implements TourStore {
               max_heart_rate REAL,
               energy_kcal REAL,
               heart_seconds TEXT,
-              max_speed REAL)''');
+              max_speed REAL,
+              outline TEXT)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -71,6 +73,9 @@ class SqliteStore implements TourStore {
           }
           if (from < 3) {
             await db.execute('ALTER TABLE tours ADD COLUMN max_speed REAL');
+          }
+          if (from < 4) {
+            await db.execute('ALTER TABLE tours ADD COLUMN outline TEXT');
           }
         },
       ),
@@ -169,6 +174,11 @@ class SqliteStore implements TourStore {
       'max_heart_rate': t.maxHeartRate,
       'energy_kcal': t.energy,
       'max_speed': t.maxSpeed,
+      'outline': t.outline == null
+          ? null
+          : jsonEncode([
+              for (final p in t.outline!) [p.latitude, p.longitude],
+            ]),
       'heart_seconds': t.heartSeconds == null
           ? null
           : jsonEncode({
@@ -293,6 +303,13 @@ class SqliteStore implements TourStore {
     maxHeartRate: r['max_heart_rate'] as double?,
     energy: r['energy_kcal'] as double?,
     maxSpeed: r['max_speed'] as double?,
+    outline: switch (r['outline']) {
+      final String json => [
+        for (final p in jsonDecode(json) as List)
+          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+      ],
+      _ => null,
+    },
     heartSeconds: _heartSeconds(r['heart_seconds'] as String?),
   );
 }

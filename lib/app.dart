@@ -45,12 +45,39 @@ class OpenFitBikeApp extends StatelessWidget {
     ),
   );
 
-  static ThemeData _theme(Brightness brightness) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
+  static ThemeData _theme(Brightness brightness) {
+    final scheme = ColorScheme.fromSeed(
       seedColor: const Color(0xFF00695C),
       brightness: brightness,
-    ),
-  );
+    );
+    final base = ThemeData(colorScheme: scheme);
+    // Digits of equal width, so that running numbers do not jitter.
+    const digits = [FontFeature.tabularFigures()];
+    final text = base.textTheme;
+    TextStyle? number(TextStyle? style) =>
+        style?.copyWith(fontWeight: FontWeight.w600, fontFeatures: digits);
+    return base.copyWith(
+      textTheme: text.copyWith(
+        displayLarge: number(text.displayLarge),
+        headlineMedium: number(text.headlineMedium),
+        titleLarge: number(text.titleLarge),
+        titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        titleSmall: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      appBarTheme: AppBarTheme(
+        titleTextStyle: text.headlineSmall?.copyWith(
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
 }
 
 class Home extends StatefulWidget {

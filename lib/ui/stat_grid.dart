@@ -1,10 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'motion.dart';
+
 class Stat {
-  const Stat(this.label, this.value, {this.note});
+  const Stat(this.label, this.value, {this.note, this.icon, this.amount});
   final String label;
   final String value;
   final String? note;
+  final IconData? icon;
+
+  /// Makes the number count up: the amount and how to write it.
+  final (double, String Function(double))? amount;
 }
 
 /// Labelled numbers in columns.
@@ -51,10 +57,32 @@ class _StatView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(stat.label, style: faint),
+        Row(
+          children: [
+            if (stat.icon case final icon?) ...[
+              Icon(icon, size: 16, color: theme.colorScheme.primary),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                stat.label,
+                style: faint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(stat.value, style: theme.textTheme.titleLarge),
+          child: switch (stat.amount) {
+            (final value, final format) => CountUp(
+              value,
+              format: format,
+              style: theme.textTheme.titleLarge,
+            ),
+            null => Text(stat.value, style: theme.textTheme.titleLarge),
+          },
         ),
         if (stat.note case final note?) Text(note, style: faint),
       ],

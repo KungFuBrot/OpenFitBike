@@ -31,6 +31,9 @@ class NavigationController extends ChangeNotifier {
   bool arrived = false;
   bool rerouting = false;
 
+  /// The place in between that was reached last.
+  Place? reached;
+
   /// Problem while calculating a new route, in words for the user.
   String? message;
 
@@ -44,6 +47,7 @@ class NavigationController extends ChangeNotifier {
     _follow(route);
     arrived = false;
     message = null;
+    reached = null;
     position = null;
     _lastReroute = null;
     _positions = _location.positions.listen(_onPosition);
@@ -65,8 +69,13 @@ class NavigationController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final ahead = tracker.viasAhead;
     final now = tracker.update(p.position, accuracy: p.accuracy ?? 0);
     progress = now;
+    if (tracker.viasAhead.length < ahead.length) {
+      reached = ahead[ahead.length - tracker.viasAhead.length - 1].place;
+      HapticFeedback.heavyImpact();
+    }
     if (now.arrived) {
       arrived = true;
       HapticFeedback.heavyImpact();
@@ -88,11 +97,27 @@ class NavigationController extends ChangeNotifier {
   }
 
   Future<void> _reroute(TrackPoint from) async {
-    final old = route;
     final last = _lastReroute;
-    if (rerouting || old == null) return;
     if (last != null && DateTime.now().difference(last) < _rerouteEvery) return;
+    await _calculate(from, _tracker!.viasAhead);
+  }
+
+  /// Leaves out the next place in between and rides on to the one after it.
+  /// Returns null when that worked, otherwise what is wrong.
+  Future<String?> skipVia() async {
+    final from = position;
+    final ahead = _tracker?.viasAhead ?? const [];
+    if (from == null || ahead.isEmpty) return null;
+    await _calculate(from, ahead.sublist(1));
+    return message;
+  }
+
+  /// Calculates a new route from here through [vias] to the destination.
+  Future<void> _calculate(TrackPoint from, List<Via> vias) async {
+    final old = route;
+    if (rerouting || old == null) return;
     rerouting = true;
+    message = null;
     _lastReroute = DateTime.now();
     notifyListeners();
     try {
@@ -100,6 +125,7 @@ class NavigationController extends ChangeNotifier {
         Place('Aktuelle Position', from.position),
         old.destination,
         preferCycleways: old.preferCycleways,
+        vias: [for (final v in vias) v.place],
         sport: old.sport,
       );
       // Navigation may have ended or changed in the meantime.

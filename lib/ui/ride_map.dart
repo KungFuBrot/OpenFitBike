@@ -17,6 +17,7 @@ class RideMap extends StatelessWidget {
     this.track = const [],
     this.start,
     this.destination,
+    this.vias = const [],
     this.position,
     this.heading,
     this.fit = const [],
@@ -30,6 +31,9 @@ class RideMap extends StatelessWidget {
   final List<LatLng> track;
   final LatLng? start;
   final LatLng? destination;
+
+  /// Places in between, shown with their number.
+  final List<LatLng> vias;
   final LatLng? position;
   final double? heading;
 
@@ -102,6 +106,14 @@ class RideMap extends StatelessWidget {
         markers: [
           if (start case final p?)
             _pin(p, Icons.trip_origin, const Color(0xFF008A17)),
+          for (final (i, p) in vias.indexed)
+            Marker(
+              point: p,
+              width: 28,
+              height: 28,
+              rotate: true,
+              child: ViaNumber(i + 1),
+            ),
           if (destination case final p?)
             _pin(p, Icons.location_on, const Color(0xFFC62828)),
           if (position case final p?)
@@ -115,6 +127,33 @@ class RideMap extends StatelessWidget {
       ),
       SimpleAttributionLayer(builder: (_) => const Text(mapAttribution)),
     ],
+  );
+}
+
+/// The number of a place in between, on the map and in the list.
+class ViaNumber extends StatelessWidget {
+  const ViaNumber(this.number, {super.key});
+  final int number;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 28,
+    height: 28,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: const Color(0xFF6A3FA0),
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 2),
+    ),
+    child: Text(
+      '$number',
+      textScaler: TextScaler.noScaling,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 13,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
   );
 }
 

@@ -14,6 +14,8 @@ class RouteProgress {
     required this.position,
     this.turn,
     this.distanceToTurn,
+    this.via,
+    this.distanceToVia,
   });
 
   /// Metres travelled along the route.
@@ -30,6 +32,10 @@ class RouteProgress {
   final LatLng position;
   final Turn? turn;
   final double? distanceToTurn;
+
+  /// The next place in between, null when all are behind.
+  final Via? via;
+  final double? distanceToVia;
 }
 
 /// Follows a position along a route.
@@ -41,14 +47,19 @@ class RouteTracker {
   int _segment = 0;
   double _along = 0;
   int _offCount = 0;
+  int _viasReached = 0;
 
   static const _offRoute = 40.0;
   static const _offFixes = 3;
   static const _arrival = 25.0;
+  static const _viaReached = 25.0;
   static const _lookBack = 60.0;
   static const _lookAhead = 400.0;
 
   double get length => _cumulative.last;
+
+  /// Places in between that are still ahead.
+  List<Via> get viasAhead => route.vias.sublist(_viasReached);
 
   static List<double> _measure(List<LatLng> points) {
     final result = [0.0];
@@ -79,6 +90,13 @@ class RouteTracker {
       _along = best.along;
     }
 
+    // Counts up only, so that GPS wander cannot bring a place back.
+    while (viasAhead.isNotEmpty &&
+        _cumulative[viasAhead.first.pointIndex] - _along <= _viaReached) {
+      _viasReached++;
+    }
+    final via = viasAhead.firstOrNull;
+
     final remaining = length - _along;
     Turn? turn;
     double? distanceToTurn;
@@ -107,6 +125,8 @@ class RouteTracker {
       position: _at(_segment, _along),
       turn: turn,
       distanceToTurn: distanceToTurn,
+      via: via,
+      distanceToVia: via == null ? null : _cumulative[via.pointIndex] - _along,
     );
   }
 
@@ -147,4 +167,41 @@ class RouteTracker {
     }
     return best;
   }
+}
+
+/// Finds where a route passes [places], in their order. The route goes along
+/// the nearest way, which can be a little off the place itself.
+List<Via> locateVias(List<LatLng> points, List<Place> places) {
+  final result = <Via>[];
+  var from = 0;
+  for (final place in places) {
+    final distances = [
+      for (var i = from; i < points.length; i++)
+        distanceBetween(points[i], place.position),
+    ];
+    final nearest = distances.reduce((a, b) => a < b ? a : b);
+    // A route can come by twice. The first time counts.
+    from += distances.indexWhere((d) => d <= nearest + 5);
+    result.add(Via(place, from));
+  }
+  return result;
+}
+
+/// Where a new place fits between [stops] with the smallest detour. The first
+/// and the last stop stay where they are. Returns the index to insert at.
+int bestPosition(List<LatLng> stops, LatLng place) {
+  var best = stops.length - 1;
+  var smallest = double.infinity;
+  for (var i = 1; i < stops.length; i++) {
+    final detour =
+        distanceBetween(stops[i - 1], place) +
+        distanceBetween(place, stops[i]) -
+        distanceBetween(stops[i - 1], stops[i]);
+    // Equal detours, as in a new round trip, keep the order of input.
+    if (detour <= smallest + 1) {
+      smallest = detour < smallest ? detour : smallest;
+      best = i;
+    }
+  }
+  return best;
 }

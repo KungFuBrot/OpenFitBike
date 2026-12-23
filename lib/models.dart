@@ -184,6 +184,15 @@ enum TurnKind {
   final String label;
 }
 
+/// A place on the way that the route has to pass.
+class Via {
+  const Via(this.place, this.pointIndex);
+  final Place place;
+
+  /// Index into the route's points.
+  final int pointIndex;
+}
+
 class Turn {
   const Turn(this.pointIndex, this.kind, {this.roundaboutExit = 0});
 
@@ -213,6 +222,7 @@ class PlannedRoute {
     required this.cyclewayShare,
     required this.busyShare,
     required this.preferCycleways,
+    this.vias = const [],
   });
 
   final String id;
@@ -236,6 +246,25 @@ class PlannedRoute {
   final double busyShare;
   final bool preferCycleways;
 
+  /// Places in between, in riding order.
+  final List<Via> vias;
+
+  bool get isRoundTrip => start.position == destination.position;
+
+  /// What a tour along this route is called.
+  String get tourName => isRoundTrip
+      ? 'Rundtour über ${vias.map((v) => v.place.name).join(', ')}'
+      : '${sport.tourLabel} nach ${destination.name}';
+
+  static String nameFor(Place start, List<Place> vias, Place destination) {
+    final over = vias.map((p) => p.name).join(', ');
+    if (start.position == destination.position) {
+      return 'Rundtour ab ${start.name} über $over';
+    }
+    return '${start.name} – ${destination.name}'
+        '${vias.isEmpty ? '' : ' über $over'}';
+  }
+
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
@@ -255,6 +284,9 @@ class PlannedRoute {
     'cyclewayShare': cyclewayShare,
     'busyShare': busyShare,
     'preferCycleways': preferCycleways,
+    'vias': [
+      for (final v in vias) {..._placeToJson(v.place), 'index': v.pointIndex},
+    ],
   };
 
   static PlannedRoute fromJson(Map<String, dynamic> json) => PlannedRoute(
@@ -282,6 +314,11 @@ class PlannedRoute {
     cyclewayShare: (json['cyclewayShare'] as num).toDouble(),
     busyShare: (json['busyShare'] as num).toDouble(),
     preferCycleways: json['preferCycleways'] as bool,
+    vias: [
+      // Routes saved by version 1.0 have none.
+      for (final v in json['vias'] as List? ?? const [])
+        Via(_placeFromJson(v as Map<String, dynamic>), v['index'] as int),
+    ],
   );
 
   static Map<String, Object?> _placeToJson(Place p) => {

@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
@@ -25,11 +26,19 @@ class PlanScreen extends StatefulWidget {
 class _PlanScreenState extends State<PlanScreen> {
   late final _services = Services.of(context);
   final _map = MapController();
+
+  /// Keeps the map when the layout changes.
+  final _mapKey = GlobalKey();
+  static const _minHeight = 640.0;
   bool _mapReady = false;
 
   /// Null stands for the current position.
   Place? _start;
+  List<Place> _vias = [];
   Place? _destination;
+
+  /// Rides back to the start. [_destination] is not used then.
+  bool _roundTrip = false;
   LatLng? _here;
   bool _preferCycleways = true;
   bool _record = true;
@@ -57,9 +66,26 @@ class _PlanScreenState extends State<PlanScreen> {
     super.dispose();
   }
 
+  /// What is still missing for a route, null when it can be calculated.
+  String? get _missing => _roundTrip
+      ? (_vias.isEmpty ? 'Füge für die Rundtour ein Zwischenziel hinzu.' : null)
+      : _destination == null
+      ? (_vias.isEmpty
+            ? 'Wähle ein Ziel oder halte einen Punkt auf der Karte gedrückt.'
+            : 'Wähle noch ein Ziel.')
+      : null;
+
   Future<void> _calculate() async {
-    final destination = _destination;
-    if (destination == null) return;
+    if (_missing != null) {
+      // Also drops an answer that is still on its way.
+      _request++;
+      setState(() {
+        _loading = false;
+        _problem = null;
+        _route = null;
+      });
+      return;
+    }
     final request = ++_request;
     setState(() {
       _loading = true;
@@ -72,8 +98,9 @@ class _PlanScreenState extends State<PlanScreen> {
       final start = _start ?? await _currentPlace();
       route = await _services.routing.route(
         start,
-        destination,
+        _roundTrip ? start : _destination!,
         preferCycleways: _preferCycleways,
+        vias: _vias,
       );
     } on RoutingException catch (e) {
       problem = e.message;
@@ -112,65 +139,147 @@ class _PlanScreenState extends State<PlanScreen> {
     });
   }
 
-  Future<void> _pick({required bool start}) async {
-    final picked = await Navigator.of(context).push(
-      MaterialPageRoute<PickedPlace>(
-        builder: (_) => PlaceSearch(
-          title: start ? 'Start' : 'Ziel',
-          near: _here,
-          offerCurrent: start,
-        ),
+  Future<PickedPlace?> _search(
+    String title, {
+    IconData? extraIcon,
+    String? extraLabel,
+  }) => Navigator.of(context).push(
+    MaterialPageRoute<PickedPlace>(
+      builder: (_) => PlaceSearch(
+        title: title,
+        near: _here,
+        extraIcon: extraIcon,
+        extraLabel: extraLabel,
       ),
+    ),
+  );
+
+  Future<void> _pickStart() async {
+    final picked = await _search(
+      'Start',
+      extraIcon: Icons.my_location,
+      extraLabel: 'Mein Standort',
     );
     if (picked == null || !mounted) return;
-    _set(picked.place, start: start);
+    _setStart(picked.place);
   }
 
-  void _set(Place? place, {required bool start}) {
-    setState(() => start ? _start = place : _destination = place);
-    if (_destination != null) {
-      _calculate();
-    } else if (place != null && _mapReady) {
+  Future<void> _pickDestination() async {
+    final picked = await _search(
+      'Ziel',
+      extraIcon: Icons.loop,
+      extraLabel: 'Zurück zum Start (Rundtour)',
+    );
+    if (picked == null || !mounted) return;
+    _setDestination(picked.place);
+  }
+
+  Future<void> _pickVia() async {
+    final place = (await _search('Zwischenziel'))?.place;
+    if (place == null || !mounted) return;
+    _addVia(place);
+  }
+
+  void _setStart(Place? place) {
+    setState(() => _start = place);
+    _placeChanged(place);
+  }
+
+  /// Null stands for a round trip.
+  void _setDestination(Place? place) {
+    setState(() {
+      _roundTrip = place == null;
+      _destination = place;
+    });
+    _placeChanged(place);
+  }
+
+  void _addVia(Place place) {
+    final start = _start?.position ?? _here;
+    final end = _roundTrip ? start : _destination?.position;
+    final index = start == null || end == null
+        ? _vias.length
+        : bestPosition([
+                start,
+                for (final v in _vias) v.position,
+                end,
+              ], place.position) -
+              1;
+    setState(() => _vias = [..._vias]..insert(index, place));
+    _placeChanged(place);
+  }
+
+  void _removeVia(int index) {
+    setState(() => _vias = [..._vias]..removeAt(index));
+    _calculate();
+  }
+
+  void _moveVia(int from, int to) {
+    setState(() {
+      final vias = [..._vias];
+      vias.insert(to, vias.removeAt(from));
+      _vias = vias;
+    });
+    _calculate();
+  }
+
+  void _placeChanged(Place? place) {
+    _calculate();
+    // Without a route the map shows the new place.
+    if (_missing != null && place != null && _mapReady) {
       _map.move(place.position, 14);
     }
   }
 
   Future<void> _pickOnMap(LatLng position) async {
-    final start = await showModalBottomSheet<bool>(
+    final place = Place('Punkt auf der Karte', position);
+    final action = await showModalBottomSheet<VoidCallback>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.location_on),
-              title: const Text('Als Ziel nehmen'),
-              onTap: () => Navigator.pop(context, false),
-            ),
-            ListTile(
-              leading: const Icon(Icons.trip_origin),
-              title: const Text('Als Start nehmen'),
-              onTap: () => Navigator.pop(context, true),
-            ),
+            for (final (icon, text, action) in [
+              (
+                Icons.location_on,
+                'Als Ziel nehmen',
+                () => _setDestination(place),
+              ),
+              (
+                Icons.add_location_alt_outlined,
+                'Als Zwischenziel einfügen',
+                () => _addVia(place),
+              ),
+              (Icons.trip_origin, 'Als Start nehmen', () => _setStart(place)),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(text),
+                onTap: () => Navigator.pop(context, action),
+              ),
           ],
         ),
       ),
     );
-    if (start == null || !mounted) return;
-    _set(Place('Punkt auf der Karte', position), start: start);
+    if (mounted) action?.call();
   }
 
   void _swap() {
-    final destination = _destination;
-    // "Current position" makes no sense as a saved destination, so it is
-    // replaced by the start of the calculated route.
-    final start = _start ?? _route?.start;
-    if (destination == null || start == null) return;
-    setState(() {
-      _start = destination;
-      _destination = start;
-    });
+    if (_roundTrip) {
+      setState(() => _vias = _vias.reversed.toList());
+    } else {
+      final destination = _destination;
+      // "Current position" makes no sense as a saved destination, so it is
+      // replaced by the start of the calculated route.
+      final start = _start ?? _route?.start;
+      if (destination == null || start == null) return;
+      setState(() {
+        _start = destination;
+        _destination = start;
+        _vias = _vias.reversed.toList();
+      });
+    }
     _calculate();
   }
 
@@ -181,7 +290,7 @@ class _PlanScreenState extends State<PlanScreen> {
     if (_record && !_services.recorder.active) {
       final recording = await _services.recorder.start(
         sport: route.sport,
-        name: 'Radtour nach ${route.destination.name}',
+        name: route.tourName,
       );
       if (!mounted) return;
       if (recording != null) showProblem(context, recording);
@@ -199,7 +308,9 @@ class _PlanScreenState extends State<PlanScreen> {
     _request++;
     setState(() {
       _start = route.start;
-      _destination = route.destination;
+      _roundTrip = route.isRoundTrip;
+      _destination = route.isRoundTrip ? null : route.destination;
+      _vias = [for (final v in route.vias) v.place];
       _preferCycleways = route.preferCycleways;
       _route = route;
       _loading = false;
@@ -222,41 +333,62 @@ class _PlanScreenState extends State<PlanScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _form(context),
-          Expanded(
-            child: RideMap(
-              controller: _map,
-              route: route?.points ?? const [],
-              start: route?.points.first ?? _start?.position,
-              destination: _destination?.position,
-              position: _here,
-              onLongPress: _pickOnMap,
-              onReady: () {
-                _mapReady = true;
-                if (_here case final here?) _map.move(here, 14);
-              },
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final map = RideMap(
+            key: _mapKey,
+            controller: _map,
+            route: route?.points ?? const [],
+            start: route?.points.first ?? _start?.position,
+            destination: _destination?.position,
+            vias: [for (final v in _vias) v.position],
+            position: _here,
+            onLongPress: _pickOnMap,
+            onReady: () {
+              _mapReady = true;
+              if (_here case final here?) _map.move(here, 14);
+            },
+          );
+          final below = [
+            if (_loading) const LinearProgressIndicator(),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: route != null
+                  ? _summary(context, route)
+                  : Text(
+                      _problem ??
+                          _missing ??
+                          (_loading ? 'Route wird berechnet …' : ''),
+                      textAlign: TextAlign.center,
+                      style: _problem == null
+                          ? null
+                          : TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                    ),
             ),
-          ),
-          if (_loading) const LinearProgressIndicator(),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: route != null
-                ? _summary(context, route)
-                : Text(
-                    _problem ??
-                        (_loading
-                            ? 'Route wird berechnet …'
-                            : 'Wähle ein Ziel oder halte einen Punkt auf der '
-                                  'Karte gedrückt.'),
-                    textAlign: TextAlign.center,
-                    style: _problem == null
-                        ? null
-                        : TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-          ),
-        ],
+          ];
+          // On a small display the page scrolls, or no map would be left.
+          if (constraints.maxHeight < _minHeight) {
+            // Not a ListView: that would drop the map when it is out of sight.
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  _form(context),
+                  SizedBox(height: 260, child: map),
+                  ...below,
+                ],
+              ),
+            );
+          }
+          return Column(
+            children: [
+              _form(context),
+              Expanded(child: map),
+              ...below,
+            ],
+          );
+        },
       ),
     );
   }
@@ -266,44 +398,97 @@ class _PlanScreenState extends State<PlanScreen> {
       Row(
         children: [
           Expanded(
-            child: Column(
-              children: [
-                _PlaceTile(
-                  icon: Icons.trip_origin,
-                  label: 'Start',
-                  text: _start?.name ?? 'Mein Standort',
-                  onTap: () => _pick(start: true),
+            // Many places scroll, so that the map keeps its room.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.27,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    _StopTile(
+                      leading: const Icon(Icons.trip_origin),
+                      label: 'Start',
+                      text: _start?.name ?? 'Mein Standort',
+                      onTap: _pickStart,
+                    ),
+                    ReorderableListView(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      onReorderItem: _moveVia,
+                      children: [
+                        for (final (i, via) in _vias.indexed)
+                          _StopTile(
+                            key: ObjectKey(via),
+                            leading: ViaNumber(i + 1),
+                            text: via.name,
+                            trailing: [
+                              IconButton(
+                                tooltip: 'Zwischenziel entfernen',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _removeVia(i),
+                                icon: const Icon(Icons.close, size: 20),
+                              ),
+                              if (_vias.length > 1)
+                                ReorderableDragStartListener(
+                                  index: i,
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(8),
+                                    child: Icon(
+                                      Icons.drag_handle,
+                                      semanticLabel: 'Verschieben',
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                    _StopTile(
+                      leading: Icon(
+                        _roundTrip ? Icons.loop : Icons.location_on,
+                      ),
+                      label: 'Ziel',
+                      text: _roundTrip
+                          ? 'Zurück zum Start'
+                          : _destination?.name ?? 'Ziel wählen',
+                      onTap: _pickDestination,
+                    ),
+                  ],
                 ),
-                _PlaceTile(
-                  icon: Icons.location_on,
-                  label: 'Ziel',
-                  text: _destination?.name ?? 'Ziel wählen',
-                  onTap: () => _pick(start: false),
-                ),
-              ],
+              ),
             ),
           ),
           IconButton(
-            tooltip: 'Start und Ziel tauschen',
-            onPressed: _destination == null ? null : _swap,
+            tooltip: 'Richtung umkehren',
+            onPressed: _missing == null ? _swap : null,
             icon: const Icon(Icons.swap_vert),
           ),
           const SizedBox(width: 8),
         ],
       ),
-      SwitchListTile(
-        dense: true,
-        title: const Text('Radwege bevorzugen'),
-        subtitle: Text(
-          _preferCycleways
-              ? 'Viel Radweg, wenig Hauptstraße'
-              : 'Zügige Strecke, auch auf Hauptstraßen',
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.add),
+              label: const Text('Zwischenziel'),
+              onPressed: _pickVia,
+            ),
+            const SizedBox(width: 8),
+            FilterChip(
+              label: const Text('Radwege bevorzugen'),
+              selected: _preferCycleways,
+              onSelected: (value) {
+                setState(() => _preferCycleways = value);
+                _calculate();
+              },
+            ),
+          ],
         ),
-        value: _preferCycleways,
-        onChanged: (value) {
-          setState(() => _preferCycleways = value);
-          _calculate();
-        },
       ),
     ],
   );
@@ -359,26 +544,60 @@ class _PlanScreenState extends State<PlanScreen> {
   );
 }
 
-class _PlaceTile extends StatelessWidget {
-  const _PlaceTile({
-    required this.icon,
-    required this.label,
+/// One line for start, destination or a place in between.
+class _StopTile extends StatelessWidget {
+  const _StopTile({
+    super.key,
+    required this.leading,
     required this.text,
-    required this.onTap,
+    this.label,
+    this.onTap,
+    this.trailing = const [],
   });
-  final IconData icon;
-  final String label;
+  final Widget leading;
   final String text;
-  final VoidCallback onTap;
+  final String? label;
+  final VoidCallback? onTap;
+  final List<Widget> trailing;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    dense: true,
-    leading: Icon(icon),
-    title: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-    subtitle: Text(label),
-    onTap: onTap,
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: Row(
+            children: [
+              SizedBox(width: 28, child: Center(child: leading)),
+              const SizedBox(width: 12),
+              if (label case final label?)
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ),
+              ...trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SavedRoutes extends StatelessWidget {

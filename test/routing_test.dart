@@ -14,23 +14,27 @@ import 'helpers.dart';
 const start = Place('Start', LatLng(52.5163, 13.3777));
 const destination = Place('Ziel', LatLng(52.54, 13.44));
 
-PlannedRoute straight(List<LatLng> points, [List<Turn> turns = const []]) =>
-    PlannedRoute(
-      id: 'r',
-      name: 'r',
-      sport: Sport.cycling,
-      created: t0,
-      start: start,
-      destination: destination,
-      points: points,
-      turns: turns,
-      distance: 0,
-      duration: const Duration(minutes: 10),
-      ascent: 0,
-      cyclewayShare: 0,
-      busyShare: 0,
-      preferCycleways: true,
-    );
+PlannedRoute straight(
+  List<LatLng> points, [
+  List<Turn> turns = const [],
+  List<Via> vias = const [],
+]) => PlannedRoute(
+  id: 'r',
+  name: 'r',
+  sport: Sport.cycling,
+  created: t0,
+  start: start,
+  destination: destination,
+  points: points,
+  turns: turns,
+  distance: 0,
+  duration: const Duration(minutes: 10),
+  ascent: 0,
+  cyclewayShare: 0,
+  busyShare: 0,
+  preferCycleways: true,
+  vias: vias,
+);
 
 LatLng metres(double north, [double east = 0]) =>
     LatLng(52 + north / 111195.08, 13 + east / (111195.08 * 0.6156614753));
@@ -58,6 +62,52 @@ void main() {
       expect(copy.points, route.points);
       expect(copy.turns.length, route.turns.length);
       expect(copy.destination.name, 'Ziel');
+      expect(route.name, 'Start – Ziel');
+    });
+
+    test('passes places in between', () async {
+      late Uri request;
+      final service = RoutingService(
+        client: MockClient((r) async {
+          request = r.url;
+          return http.Response(fixture, 200);
+        }),
+      );
+      final plain = parseRoute(
+        fixture,
+        start: start,
+        destination: destination,
+        preferCycleways: false,
+      );
+      final vias = [
+        Place('A', plain.points[60]),
+        Place('B', plain.points[200]),
+      ];
+      final route = await service.route(
+        start,
+        destination,
+        preferCycleways: false,
+        vias: vias,
+      );
+      expect(request.queryParameters['lonlats']!.split('|').length, 4);
+      expect(route.name, 'Start – Ziel über A, B');
+      expect(route.vias.map((v) => v.place.name), ['A', 'B']);
+      expect(route.vias[0].pointIndex, inInclusiveRange(55, 60));
+      expect(route.vias[1].pointIndex, inInclusiveRange(195, 200));
+      final json = route.toJson();
+      expect(PlannedRoute.fromJson(json).vias[1].place.name, 'B');
+      // Routes saved by version 1.0.
+      expect(PlannedRoute.fromJson(json..remove('vias')).vias, isEmpty);
+
+      final round = await service.route(
+        start,
+        start,
+        preferCycleways: false,
+        vias: [vias.first],
+      );
+      expect(round.isRoundTrip, isTrue);
+      expect(round.name, 'Rundtour ab Start über A');
+      expect(round.tourName, 'Rundtour über A');
     });
 
     test('the switch changes the request', () async {
@@ -102,6 +152,7 @@ void main() {
         'nicht an einem Weg',
       );
       await says(503, 'busy', 'überlastet');
+      await says(403, 'Please, retry later!', 'zu lang');
       await says(200, 'oops', 'keine Route');
     });
 
@@ -228,6 +279,96 @@ void main() {
         metres(0, 5),
       ]);
       expect(RouteTracker(loop).update(metres(1)).arrived, isFalse);
+    });
+  });
+
+  group('places in between', () {
+    final a = Place('A', metres(500));
+    final b = Place('B', metres(200));
+
+    test('are found in riding order, also on the way back', () {
+      // Out to 800 m and back, one point every 100 m.
+      final points = [
+        for (var m = 0.0; m <= 800; m += 100) metres(m),
+        for (var m = 700.0; m >= 0; m -= 100) metres(m),
+      ];
+      expect(locateVias(points, [a, b]).map((v) => v.pointIndex), [5, 14]);
+      expect(locateVias(points, [b, a]).map((v) => v.pointIndex), [2, 5]);
+    });
+
+    test('count down and stay behind once reached', () {
+      final tracker = RouteTracker(
+        straight([metres(0), metres(500), metres(1000)], const [], [Via(a, 1)]),
+      );
+      var p = tracker.update(metres(100));
+      expect(p.via!.place.name, 'A');
+      expect(p.distanceToVia, closeTo(400, 2));
+      p = tracker.update(metres(480));
+      expect(p.via, isNull);
+      expect(tracker.update(metres(460)).via, isNull);
+      expect(p.arrived, isFalse);
+    });
+
+    test('are inserted with the smallest detour', () {
+      final stops = [metres(0), metres(500), metres(1000)];
+      expect(bestPosition(stops, metres(300, 50)), 1);
+      expect(bestPosition(stops, metres(700, 50)), 2);
+      // A round trip keeps the order of input.
+      expect(bestPosition([metres(0), metres(0)], metres(300)), 1);
+      final round = [metres(0), metres(300), metres(0)];
+      expect(bestPosition(round, metres(0, 400)), 2);
+    });
+
+    test('that are still ahead stay in a new route', () async {
+      final location = FakeLocation();
+      final asked = <String>[];
+      final navigation = NavigationController(
+        location,
+        RoutingService(
+          client: MockClient((r) async {
+            asked.add(r.url.queryParameters['lonlats']!);
+            return http.Response(fixture, 200);
+          }),
+        ),
+      );
+      final c = Place('C', metres(900));
+      await navigation.start(
+        straight(
+          [metres(0), metres(500), metres(900), metres(2000)],
+          const [],
+          [Via(a, 1), Via(c, 2)],
+        ),
+      );
+      Future<void> ride(double north, [double east = 0]) async {
+        final p = metres(north, east);
+        location.controller.add(
+          TrackPoint(time: at(0), lat: p.latitude, lon: p.longitude),
+        );
+        await pumpEventQueue();
+      }
+
+      await ride(300);
+      expect(navigation.reached, isNull);
+      await ride(490);
+      expect(navigation.reached!.name, 'A');
+      for (var i = 0; i < 3; i++) {
+        await ride(600, 300);
+      }
+      expect(asked, isNotEmpty);
+      final stops = asked.first.split('|');
+      expect(stops.length, 3, reason: 'A is done, C is still ahead');
+      expect(
+        double.parse(stops[1].split(',')[1]),
+        closeTo(metres(900).latitude, 1e-5),
+      );
+
+      // Skipping C leads straight to the destination.
+      asked.clear();
+      expect(navigation.route!.vias.single.place.name, 'C');
+      expect(await navigation.skipVia(), isNull);
+      expect(asked.first.split('|').length, 2);
+      expect(navigation.route!.vias, isEmpty);
+      await navigation.stop();
     });
   });
 

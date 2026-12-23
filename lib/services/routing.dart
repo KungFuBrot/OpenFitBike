@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
 import '../data/tour_store.dart';
+import '../logic/route_tracker.dart';
 import '../models.dart';
 
 class RoutingException implements Exception {
@@ -47,13 +48,14 @@ class RoutingService {
     return parsePlaces(body);
   }
 
-  /// Calculates a bike route. Without [preferCycleways] it takes the faster
+  /// Calculates a bike route that passes [vias] in their order. Without [preferCycleways] it takes the faster
   /// way. With it, no single BRouter profile is best everywhere, so two are
   /// asked and the better answer wins.
   Future<PlannedRoute> route(
     Place start,
     Place destination, {
     required bool preferCycleways,
+    List<Place> vias = const [],
     Sport sport = Sport.cycling,
   }) async {
     String point(Place p) =>
@@ -63,7 +65,7 @@ class RoutingService {
       await _get(
         brouterUrl.replace(
           queryParameters: {
-            'lonlats': '${point(start)}|${point(destination)}',
+            'lonlats': [start, ...vias, destination].map(point).join('|'),
             ...profile,
             'alternativeidx': '0',
             'format': 'geojson',
@@ -74,6 +76,7 @@ class RoutingService {
       start: start,
       destination: destination,
       preferCycleways: preferCycleways,
+      vias: vias,
       sport: sport,
     );
     if (!preferCycleways) return ask({'profile': 'fastbike'});
@@ -112,12 +115,19 @@ class RoutingService {
     if (response.statusCode == 200) return body;
     if (body.contains('not mapped')) {
       throw const RoutingException(
-        'Start oder Ziel liegt nicht an einem Weg. Bitte etwas verschieben.',
+        'Ein Punkt der Route liegt nicht an einem Weg. '
+        'Bitte etwas verschieben.',
       );
     }
     if (body.contains('no track found') || body.contains('island')) {
       throw const RoutingException(
         'Zwischen diesen Punkten gibt es keinen Radweg.',
+      );
+    }
+    // Measured on brouter.de: only very long routes get this answer.
+    if (response.statusCode == 403) {
+      throw const RoutingException(
+        'Der Dienst lehnt die Route ab. Vermutlich ist sie zu lang.',
       );
     }
     // BRouter cancels requests with status 400 when it is busy. The same
@@ -199,6 +209,7 @@ PlannedRoute parseRoute(
   required Place start,
   required Place destination,
   required bool preferCycleways,
+  List<Place> vias = const [],
   Sport sport = Sport.cycling,
 }) {
   final Map<String, dynamic> feature;
@@ -221,7 +232,7 @@ PlannedRoute parseRoute(
   final messages = p['messages'] as List? ?? const [];
   return PlannedRoute(
     id: newId(),
-    name: '${start.name} – ${destination.name}',
+    name: PlannedRoute.nameFor(start, vias, destination),
     sport: sport,
     created: DateTime.now(),
     start: start,
@@ -239,6 +250,7 @@ PlannedRoute parseRoute(
     cyclewayShare: _share(messages, isCycleway),
     busyShare: _share(messages, isBusyRoad),
     preferCycleways: preferCycleways,
+    vias: locateVias(points, vias),
   );
 }
 

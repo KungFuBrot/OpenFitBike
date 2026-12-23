@@ -45,6 +45,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   bool _mapReady = false;
   bool _follow = true;
   double _heading = 0;
+  Place? _announced;
 
   /// GPS gives no useful direction below walking pace.
   static const _minHeadingSpeed = 1.2;
@@ -74,6 +75,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
   }
 
   void _onProgress() {
+    final reached = _navigation.reached;
+    if (reached != null && !identical(reached, _announced)) {
+      _announced = reached;
+      showProblem(context, 'Zwischenziel erreicht: ${reached.name}');
+    }
     final p = _navigation.position;
     if (p == null) return;
     if ((p.speed ?? 0) >= _minHeadingSpeed && p.heading != null) {
@@ -112,6 +118,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
         body: Column(
           children: [
             _banner(context),
+            if (progress?.via case final via?)
+              _viaStrip(context, via.place, progress!.distanceToVia!),
             Expanded(
               child: Stack(
                 children: [
@@ -120,6 +128,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                       controller: _map,
                       route: route.points,
                       destination: route.destination.position,
+                      vias: [for (final v in route.vias) v.place.position],
                       position: _position,
                       heading: _heading,
                       fit: route.points,
@@ -216,6 +225,33 @@ class _NavigationScreenState extends State<NavigationScreen> {
       label: Text(recorder.active ? 'Tour stoppen' : 'Aufzeichnen'),
     );
   }
+
+  Widget _viaStrip(BuildContext context, Place place, double distance) =>
+      Padding(
+        padding: const EdgeInsets.only(left: 16, right: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Zwischenziel in ${formatDistance(distance)}: ${place.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
+              onPressed: _navigation.rerouting
+                  ? null
+                  : () async {
+                      final problem = await _navigation.skipVia();
+                      if (problem != null && context.mounted) {
+                        showProblem(context, problem);
+                      }
+                    },
+              child: const Text('Überspringen'),
+            ),
+          ],
+        ),
+      );
 
   Widget _banner(BuildContext context) {
     final theme = Theme.of(context);

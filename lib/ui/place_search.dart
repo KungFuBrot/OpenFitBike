@@ -7,7 +7,8 @@ import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
 
-/// Result of the search. A null [place] stands for the current position.
+/// Result of the search. A null [place] stands for the extra entry
+/// ([PlaceSearch.extraLabel]).
 class PickedPlace {
   const PickedPlace(this.place);
   final Place? place;
@@ -17,11 +18,15 @@ class PlaceSearch extends StatefulWidget {
   const PlaceSearch({
     super.key,
     required this.title,
-    required this.offerCurrent,
+    this.extraIcon,
+    this.extraLabel,
     this.near,
   });
   final String title;
-  final bool offerCurrent;
+
+  /// An entry above the results, such as the current position.
+  final IconData? extraIcon;
+  final String? extraLabel;
   final LatLng? near;
 
   @override
@@ -87,10 +92,10 @@ class _PlaceSearchState extends State<PlaceSearch> {
     ),
     body: ListView(
       children: [
-        if (widget.offerCurrent)
+        if (widget.extraLabel case final label?)
           ListTile(
-            leading: const Icon(Icons.my_location),
-            title: const Text('Mein Standort'),
+            leading: Icon(widget.extraIcon),
+            title: Text(label),
             onTap: () => Navigator.pop(context, const PickedPlace(null)),
           ),
         if (_problem case final problem?)

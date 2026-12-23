@@ -22,6 +22,11 @@ abstract final class ChartColors {
   static Color variability(BuildContext c) =>
       _pick(c, const Color(0xFF6A4CE2), const Color(0xFF9887EF));
 
+  static Color power(BuildContext c) =>
+      _pick(c, const Color(0xFFF47230), const Color(0xFFE76624));
+  static Color weight(BuildContext c) =>
+      _pick(c, const Color(0xFF257DE0), const Color(0xFF338CED));
+
   static Color _pick(BuildContext c, Color light, Color dark) =>
       Theme.of(c).brightness == Brightness.dark ? dark : light;
 }

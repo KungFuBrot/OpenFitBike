@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/live_controller.dart';
+import '../logic/effort.dart';
+import '../logic/stats.dart';
 import '../models.dart';
 import '../services.dart';
 import 'format.dart';
@@ -188,6 +190,15 @@ class _RideScreenState extends State<RideScreen> {
                     },
                     onMoved: () => _follow = false,
                   ),
+                  if (_gpsProblem case final problem?)
+                    Positioned(
+                      left: 12,
+                      top: 12,
+                      child: Chip(
+                        avatar: const Icon(Icons.gps_not_fixed, size: 18),
+                        label: Text(problem),
+                      ),
+                    ),
                   Positioned(
                     right: 12,
                     bottom: 36,
@@ -261,6 +272,17 @@ class _RideScreenState extends State<RideScreen> {
     ),
   );
 
+  /// Shown on the map while the position is missing or too inexact to measure.
+  String? get _gpsProblem {
+    if (!_recorder.active) return null;
+    final point = _recorder.lastPoint;
+    if (point == null) return 'Suche GPS …';
+    final accuracy = point.accuracy ?? 0;
+    return accuracy > TrackStats.maxAccuracy
+        ? 'GPS ungenau (± ${accuracy.round()} m)'
+        : null;
+  }
+
   Widget _hint(BuildContext context) => Text(
     _services.live.sensorName == null
         ? 'Zeichnet Strecke und Zeit auf. Für den Puls unterwegs '
@@ -273,16 +295,26 @@ class _RideScreenState extends State<RideScreen> {
   Widget _stats(Tour tour) {
     final heart = liveHeartRate(_services.live);
     final point = _recorder.lastPoint;
+    final stats = _recorder.stats;
+    final settings = _services.settings;
+    final energy = settings.energyOf(_recorder.snapshot!);
+    final power = tour.sport == Sport.cycling
+        ? currentPower(_recorder.track, settings.bodyAt(tour.start))
+        : null;
+    final accuracy = point?.accuracy;
     return StatGrid([
       Stat('Zeit', formatDuration(DateTime.now().difference(tour.start))),
-      Stat('Strecke', formatDistance(_recorder.stats.distance)),
+      Stat('Strecke', formatDistance(stats.distance)),
       Stat('Puls', heart == null ? '–' : '$heart bpm'),
       Stat('Tempo', point == null ? '–' : formatSpeed(point.speed ?? 0)),
-      Stat('Anstieg', '${_recorder.stats.ascent.round()} m'),
-      Stat(
-        'GPS',
-        point == null ? 'sucht …' : '± ${(point.accuracy ?? 0).round()} m',
-      ),
+      Stat('Ø Tempo', formatSpeed(stats.averageSpeed)),
+      Stat('Max. Tempo', formatSpeed(stats.maxSpeed)),
+      Stat('Anstieg', '${stats.ascent.round()} m'),
+      if (tour.sport == Sport.cycling)
+        Stat('Leistung', power == null ? '–' : formatPower(power))
+      else
+        Stat('GPS', accuracy == null ? 'sucht …' : '± ${accuracy.round()} m'),
+      Stat('Energie', energy == null ? '–' : formatEnergy(energy)),
     ]);
   }
 }

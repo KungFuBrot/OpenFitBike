@@ -41,7 +41,8 @@ int estimatedMaxHeartRate(int age) => (208 - 0.7 * age).round();
 
 enum PeriodKind {
   week('Wochen', 8),
-  month('Monate', 12);
+  month('Monate', 12),
+  year('Jahre', 5);
 
   const PeriodKind(this.label, this.shown);
   final String label;
@@ -50,7 +51,7 @@ enum PeriodKind {
   final int shown;
 }
 
-/// A calendar week or month.
+/// A calendar week, month or year.
 class Period {
   const Period(this.kind, this.start, this.end);
   final PeriodKind kind;
@@ -76,11 +77,14 @@ class Period {
     'Dezember',
   ];
 
-  String get shortLabel => kind == PeriodKind.month
-      ? _months[start.month - 1].substring(0, 3)
-      : '${start.day}.${start.month}.';
+  String get shortLabel => switch (kind) {
+    PeriodKind.week => '${start.day}.${start.month}.',
+    PeriodKind.month => _months[start.month - 1].substring(0, 3),
+    PeriodKind.year => '${start.year}',
+  };
 
   String get label {
+    if (kind == PeriodKind.year) return '${start.year}';
     if (kind == PeriodKind.month) {
       return '${_months[start.month - 1]} ${start.year}';
     }
@@ -92,7 +96,9 @@ class Period {
   /// Monday.
   static List<Period> last(PeriodKind kind, DateTime now) => [
     for (var back = kind.shown - 1; back >= 0; back--)
-      if (kind == PeriodKind.month)
+      if (kind == PeriodKind.year)
+        Period(kind, DateTime(now.year - back), DateTime(now.year - back + 1))
+      else if (kind == PeriodKind.month)
         Period(
           kind,
           DateTime(now.year, now.month - back),
@@ -111,6 +117,21 @@ class Period {
   ];
 }
 
+/// Distance in metres today, in this week, month and year, and altogether.
+({double today, double week, double month, double year, double all})
+distanceSums(Iterable<Tour> tours, DateTime now) {
+  double since(DateTime from) => tours
+      .where((t) => !t.start.isBefore(from))
+      .fold(0, (sum, t) => sum + t.distance);
+  return (
+    today: since(DateTime(now.year, now.month, now.day)),
+    week: since(DateTime(now.year, now.month, now.day - now.weekday + 1)),
+    month: since(DateTime(now.year, now.month)),
+    year: since(DateTime(now.year)),
+    all: tours.fold(0, (sum, t) => sum + t.distance),
+  );
+}
+
 /// Sums over several tours.
 class Totals {
   Totals(Iterable<Tour> tours) : tours = tours.toList() {
@@ -118,7 +139,6 @@ class Totals {
       distance += t.distance;
       moving += t.moving;
       ascent += t.ascent;
-      if (t.energy case final e?) energy = (energy ?? 0) + e;
       t.heartSeconds?.forEach(
         (bpm, s) => heartSeconds.update(bpm, (v) => v + s, ifAbsent: () => s),
       );
@@ -129,7 +149,6 @@ class Totals {
   double distance = 0;
   Duration moving = Duration.zero;
   double ascent = 0;
-  double? energy;
   final heartSeconds = <int, int>{};
 
   double? get averageHeartRate {

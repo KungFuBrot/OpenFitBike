@@ -6,16 +6,21 @@ import '../data/tour_files.dart';
 import '../services.dart';
 import 'ride_screen.dart';
 
-Future<void> showExportSheet(BuildContext context, List<String> tourIds) =>
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => _ExportSheet(tourIds),
-    );
+/// With [all], the app's own format also holds the weight log.
+Future<void> showExportSheet(
+  BuildContext context,
+  List<String> tourIds, {
+  bool all = false,
+}) => showModalBottomSheet(
+  context: context,
+  showDragHandle: true,
+  builder: (_) => _ExportSheet(tourIds, all),
+);
 
 class _ExportSheet extends StatefulWidget {
-  const _ExportSheet(this.tourIds);
+  const _ExportSheet(this.tourIds, this.all);
   final List<String> tourIds;
+  final bool all;
 
   @override
   State<_ExportSheet> createState() => _ExportSheetState();
@@ -26,10 +31,14 @@ class _ExportSheetState extends State<_ExportSheet> {
   bool _busy = false;
 
   Future<void> _export({required bool share}) async {
-    final library = Services.of(context).library;
+    final services = Services.of(context);
     setState(() => _busy = true);
     try {
-      final file = await library.export(widget.tourIds, _format);
+      final file = await services.library.export(
+        widget.tourIds,
+        _format,
+        weights: widget.all ? services.settings.weights : const [],
+      );
       if (share) {
         await SharePlus.instance.share(
           ShareParams(
@@ -69,9 +78,9 @@ class _ExportSheetState extends State<_ExportSheet> {
             RadioGroup<ExportFormat>(
               groupValue: _format,
               onChanged: (f) => setState(() => _format = f!),
-              child: const Column(
+              child: Column(
                 children: [
-                  RadioListTile(
+                  const RadioListTile(
                     contentPadding: EdgeInsets.zero,
                     value: ExportFormat.gpx,
                     title: Text('GPX'),
@@ -82,9 +91,13 @@ class _ExportSheetState extends State<_ExportSheet> {
                   RadioListTile(
                     contentPadding: EdgeInsets.zero,
                     value: ExportFormat.json,
-                    title: Text('OpenFitBike-Datei'),
+                    title: const Text('OpenFitBike-Datei'),
                     subtitle: Text(
-                      'Alle Daten. Für die Sicherung oder ein neues Handy.',
+                      widget.all
+                          ? 'Alle Touren mit allen Daten und dein '
+                                'Gewichtsverlauf. Für die Sicherung oder ein '
+                                'neues Handy.'
+                          : 'Alle Daten der Tour.',
                     ),
                   ),
                 ],

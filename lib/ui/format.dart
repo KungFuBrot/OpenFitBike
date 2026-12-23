@@ -9,6 +9,15 @@ String formatDistance(double metres) {
   return '${_comma(metres / 1000, metres < 100000 ? 1 : 0)} km';
 }
 
+/// Always in kilometres, for totals next to each other.
+String formatKilometres(double metres) {
+  if (metres == 0) return '0 km';
+  final km = metres / 1000;
+  return km < 100
+      ? '${_comma(km, 1)} km'
+      : '${formatNumber(km.roundToDouble())} km';
+}
+
 /// Rounded, because an exact number that changes every second is hard to read
 /// while riding.
 String formatTurnDistance(double metres) {
@@ -55,6 +64,17 @@ String formatDate(DateTime t) {
   const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   return '${days[t.weekday - 1]}, ${t.day}.${t.month}.${t.year}';
 }
+
+/// Without the year, for the axis of a chart.
+String formatDay(DateTime t) => '${t.day}.${t.month}.';
+
+/// Rounded to five watts, because the estimate is not more exact.
+String formatPower(double watts) => '≈ ${(watts / 5).round() * 5} W';
+
+/// Calories, marked when they are only an estimate.
+String formatEnergy(({double kilocalories, bool estimated}) e) => e.estimated
+    ? '≈ ${formatNumber((e.kilocalories / 10).roundToDouble() * 10)} kcal'
+    : '${formatNumber(e.kilocalories.roundToDouble())} kcal';
 
 String formatAge(Duration age) {
   if (age.inSeconds < 60) {

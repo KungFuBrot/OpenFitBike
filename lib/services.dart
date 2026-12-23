@@ -40,12 +40,17 @@ class AppServices {
   late final Recorder recorder;
   late final NavigationController navigation;
 
-  static Future<AppServices> real() async => AppServices(
-    store: await SqliteStore.open(),
-    health: HealthConnectSource(),
-    sensor: BluetoothHeartRateSensor(),
-    location: GpsLocationSource(),
-  );
+  static Future<AppServices> real() async {
+    final services = AppServices(
+      store: await SqliteStore.open(),
+      health: HealthConnectSource(),
+      sensor: BluetoothHeartRateSensor(),
+      location: GpsLocationSource(),
+    );
+    // Before the first frame, or a dark app would start with a light flash.
+    await services.settings.load();
+    return services;
+  }
 
   static Future<AppServices> demo() async {
     final location = DemoLocation();
@@ -62,6 +67,7 @@ class AppServices {
     services.settings.addListener(
       () => location.sport = services.settings.sport,
     );
+    await services.settings.load();
     return services;
   }
 }

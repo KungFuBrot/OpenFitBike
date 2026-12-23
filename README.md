@@ -8,9 +8,11 @@ Android app for cycling and hiking, built with Flutter. It shows live health dat
 
 - **Live:** heart rate over Bluetooth, plus resting heart rate, HRV, oxygen, breathing rate, steps and calories from Health Connect.
 - **Record:** bike tours and hikes with GPS track and health data between start and stop, saved on the phone.
-- **Tours:** map, numbers and charts of every tour. Export and import as GPX or as a file with all data.
+- **Tours:** map, average and top speed, elevation profile, heart rate zones, calories and a rough estimate of the power on the pedals. Export and import as GPX or as a file with all data.
 - **Plan and navigate:** route from start to destination with places in between, or as a round trip. With or without a preference for cycle paths or hiking trails, and with turn-by-turn guidance.
-- **Analysis:** distance, time and ascent per week or month, heart rate zones, and how resting heart rate and HRV develop over 90 days.
+- **Analysis:** kilometres today, this week, month, year and altogether, distance, time and ascent per week, month or year, heart rate zones, and how resting heart rate and HRV develop over 90 days.
+- **Body data:** weight log, height, age and bike. Optional, for the estimates. They stay on the phone.
+- **Dark mode:** follows the phone or your own choice, with a dark map.
 
 ## Install
 

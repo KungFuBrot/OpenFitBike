@@ -69,65 +69,81 @@ class RideMap extends StatelessWidget {
     ),
   );
 
+  /// Turns the light map dark: inverts it and rotates the colours back, so
+  /// that water stays blue and parks stay green.
+  static const _dark = ColorFilter.matrix(<double>[
+    0.574, -1.43, -0.144, 0, 255, //
+    -0.426, -0.43, -0.144, 0, 255, //
+    -0.426, -1.43, 0.856, 0, 255, //
+    0, 0, 0, 1, 0, //
+  ]);
+
   @override
-  Widget build(BuildContext context) => FlutterMap(
-    mapController: controller,
-    options: MapOptions(
-      initialCenter: fit.length == 1 ? fit.first : _germany,
-      initialZoom: fit.length == 1 ? 15 : 6,
-      initialCameraFit: fit.length > 1
-          ? CameraFit.coordinates(
-              coordinates: fit,
-              padding: const EdgeInsets.all(40),
-              maxZoom: 17,
-            )
-          : null,
-      maxZoom: 19,
-      onLongPress: onLongPress == null ? null : (_, p) => onLongPress!(p),
-      onMapReady: onReady,
-      onPositionChanged: (_, byHand) {
-        if (byHand) onMoved?.call();
-      },
-    ),
-    children: [
-      TileLayer(
-        urlTemplate: tileUrl,
-        maxNativeZoom: 19,
-        // flutter_map keeps the tiles in its own cache, as OpenStreetMap asks.
-        tileProvider: NetworkTileProvider(
-          headers: kIsWeb ? null : {'User-Agent': userAgent},
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tiles = TileLayer(
+      urlTemplate: tileUrl,
+      maxNativeZoom: 19,
+      // flutter_map keeps the tiles in its own cache, as OpenStreetMap asks.
+      tileProvider: NetworkTileProvider(
+        headers: kIsWeb ? null : {'User-Agent': userAgent},
+      ),
+    );
+    return FlutterMap(
+      mapController: controller,
+      options: MapOptions(
+        initialCenter: fit.length == 1 ? fit.first : _germany,
+        initialZoom: fit.length == 1 ? 15 : 6,
+        initialCameraFit: fit.length > 1
+            ? CameraFit.coordinates(
+                coordinates: fit,
+                padding: const EdgeInsets.all(40),
+                maxZoom: 17,
+              )
+            : null,
+        maxZoom: 19,
+        backgroundColor: dark
+            ? const Color(0xFF1B1F1E)
+            : const Color(0xFFE0E0E0),
+        onLongPress: onLongPress == null ? null : (_, p) => onLongPress!(p),
+        onMapReady: onReady,
+        onPositionChanged: (_, byHand) {
+          if (byHand) onMoved?.call();
+        },
+      ),
+      children: [
+        if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
+        if (route.length > 1)
+          PolylineLayer(polylines: [_line(route, routeColor)]),
+        if (track.length > 1)
+          PolylineLayer(polylines: [_line(track, trackColor)]),
+        MarkerLayer(
+          markers: [
+            if (start case final p?)
+              _pin(p, Icons.trip_origin, const Color(0xFF008A17)),
+            for (final (i, p) in vias.indexed)
+              Marker(
+                point: p,
+                width: 28,
+                height: 28,
+                rotate: true,
+                child: ViaNumber(i + 1),
+              ),
+            if (destination case final p?)
+              _pin(p, Icons.location_on, const Color(0xFFC62828)),
+            if (position case final p?)
+              Marker(
+                point: p,
+                width: 36,
+                height: 36,
+                child: _PositionDot(heading: heading),
+              ),
+          ],
         ),
-      ),
-      if (route.length > 1)
-        PolylineLayer(polylines: [_line(route, routeColor)]),
-      if (track.length > 1)
-        PolylineLayer(polylines: [_line(track, trackColor)]),
-      MarkerLayer(
-        markers: [
-          if (start case final p?)
-            _pin(p, Icons.trip_origin, const Color(0xFF008A17)),
-          for (final (i, p) in vias.indexed)
-            Marker(
-              point: p,
-              width: 28,
-              height: 28,
-              rotate: true,
-              child: ViaNumber(i + 1),
-            ),
-          if (destination case final p?)
-            _pin(p, Icons.location_on, const Color(0xFFC62828)),
-          if (position case final p?)
-            Marker(
-              point: p,
-              width: 36,
-              height: 36,
-              child: _PositionDot(heading: heading),
-            ),
-        ],
-      ),
-      SimpleAttributionLayer(builder: (_) => const Text(mapAttribution)),
-    ],
-  );
+        SimpleAttributionLayer(builder: (_) => const Text(mapAttribution)),
+      ],
+    );
+  }
 }
 
 /// The number of a place in between, on the map and in the list.

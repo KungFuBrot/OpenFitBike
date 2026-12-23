@@ -12,13 +12,27 @@ class TrackStats {
   double distance = 0;
   Duration moving = Duration.zero;
   double ascent = 0;
-  double maxSpeed = 0;
+  double descent = 0;
+
+  /// Highest speed held for at least three fixes, so that a single GPS jump
+  /// does not count. Never below the average, which is measured differently.
+  double get maxSpeed => max(_topSpeed, averageSpeed);
+  double _topSpeed = 0;
+  double? lowest;
+  double? highest;
+
+  /// Metres per second while moving.
+  double get averageSpeed =>
+      moving.inSeconds == 0 ? 0 : distance / moving.inSeconds;
 
   TrackPoint? _anchor;
   TrackPoint? _previous;
   double? _rawElevation;
   double? _smoothed;
   double? _climbBase;
+  double? _dropBase;
+  final _speeds = <double>[];
+  final _recent = <TrackPoint>[];
 
   /// Fixes worse than this are kept in the track but not measured.
   static const maxAccuracy = 35.0;
@@ -49,7 +63,7 @@ class TrackStats {
     if (step / seconds > _maxPlausibleSpeed) return;
 
     final speed = p.speed ?? step / seconds;
-    maxSpeed = max(maxSpeed, min(speed, _maxPlausibleSpeed));
+    _addSpeed(p);
     if (speed >= sport.minMovingSpeed && dt <= _maxGap) moving += dt;
 
     final fromAnchor = distanceBetween(anchor.position, p.position);
@@ -61,6 +75,28 @@ class TrackStats {
     _addElevation(p);
   }
 
+  void _addSpeed(TrackPoint p) {
+    // Without a speed from the phone, two fixes one second apart are too close:
+    // their error would look like speed.
+    _recent.add(p);
+    while (_recent.length > 2 &&
+        p.time.difference(_recent[1].time).inSeconds >= 5) {
+      _recent.removeAt(0);
+    }
+    final from = _recent.first;
+    final seconds = p.time.difference(from.time).inMilliseconds / 1000;
+    final speed =
+        p.speed ??
+        (seconds < 5
+            ? null
+            : distanceBetween(from.position, p.position) / seconds);
+    if (speed == null) return;
+    _speeds.add(speed);
+    if (_speeds.length < 3) return;
+    if (_speeds.length > 3) _speeds.removeAt(0);
+    _topSpeed = max(_topSpeed, min(_speeds.reduce(min), _maxPlausibleSpeed));
+  }
+
   void _addElevation(TrackPoint p) {
     final elevation = p.elevation;
     if (elevation == null) return;
@@ -69,12 +105,24 @@ class TrackStats {
     if ((elevation - (_rawElevation ?? elevation)).abs() > _elevationJump) {
       _smoothed = null;
       _climbBase = null;
+      _dropBase = null;
+      lowest = null;
+      highest = null;
     }
     _rawElevation = elevation;
     final smoothed = _smoothed == null
         ? elevation
         : _smoothed! + (elevation - _smoothed!) * 0.2;
     _smoothed = smoothed;
+    lowest = min(lowest ?? smoothed, smoothed);
+    highest = max(highest ?? smoothed, smoothed);
+    final drop = _dropBase ??= smoothed;
+    if (drop - smoothed >= _climbThreshold) {
+      descent += drop - smoothed;
+      _dropBase = smoothed;
+    } else if (smoothed > drop) {
+      _dropBase = smoothed;
+    }
     final base = _climbBase ??= smoothed;
     if (smoothed - base >= _climbThreshold) {
       ascent += smoothed - base;
@@ -205,6 +253,7 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     distance: stats.distance,
     moving: stats.moving,
     ascent: stats.ascent,
+    maxSpeed: stats.maxSpeed,
     averageHeartRate: averageOverTime(heart),
     maxHeartRate: heart.isEmpty ? null : heart.map((s) => s.value).reduce(max),
     energy:

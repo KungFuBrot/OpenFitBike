@@ -14,7 +14,8 @@ class ToursScreen extends StatelessWidget {
   const ToursScreen({super.key});
 
   Future<void> _import(BuildContext context) async {
-    final library = Services.of(context).library;
+    final services = Services.of(context);
+    final library = services.library;
     // Android does not know the GPX type, so all files are offered.
     final files = await FilePicker.pickFiles();
     if (files.isEmpty) return;
@@ -29,6 +30,9 @@ class ToursScreen extends StatelessWidget {
         );
         added += result.added;
         skipped += result.skipped;
+        if (result.weights.isNotEmpty) {
+          await services.settings.addWeights(result.weights);
+        }
       } on FormatException catch (e) {
         problems.add('${file.name}: ${e.message}');
       } catch (_) {
@@ -67,7 +71,7 @@ class ToursScreen extends StatelessWidget {
                   ? null
                   : () => showExportSheet(context, [
                       for (final t in library.tours) t.id,
-                    ]),
+                    ], all: true),
               icon: const Icon(Icons.ios_share),
             ),
           ],

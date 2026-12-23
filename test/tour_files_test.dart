@@ -53,6 +53,24 @@ void main() {
     expect(read.health.first.source, bluetoothSource);
   });
 
+  test('the weight log is only in the file with all tours', () {
+    final weights = [BodyWeight(at(0), 80), BodyWeight(at(90000), 79.4)];
+    final all = TourFiles.encode(
+      [sample()],
+      ExportFormat.json,
+      weights: weights,
+    );
+    expect(TourFiles.decode(all).length, 1);
+    final read = TourFiles.weights(all);
+    expect(read.map((w) => w.kilograms), [80, 79.4]);
+    expect(read.last.time, at(90000));
+    final single = TourFiles.encode([sample()], ExportFormat.json);
+    expect(utf8.decode(single), isNot(contains('weights')));
+    expect(TourFiles.weights(single), isEmpty);
+    final gpx = TourFiles.encode([sample()], ExportFormat.gpx);
+    expect(TourFiles.weights(gpx), isEmpty);
+  });
+
   test('GPX keeps track, elevation and heart rate', () {
     final original = sample();
     final bytes = TourFiles.encode([original], ExportFormat.gpx);

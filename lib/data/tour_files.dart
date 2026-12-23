@@ -27,11 +27,16 @@ abstract final class TourFiles {
   static const _gpx = 'http://www.topografix.com/GPX/1/1';
   static const _tpx = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v1';
 
-  static Uint8List encode(List<TourData> tours, ExportFormat format) =>
-      utf8.encode(switch (format) {
-        ExportFormat.json => toJson(tours),
-        ExportFormat.gpx => toGpx(tours),
-      });
+  /// [weights] go into the app's own format only, and only when all tours are
+  /// saved: a single tour is often given to somebody else.
+  static Uint8List encode(
+    List<TourData> tours,
+    ExportFormat format, {
+    List<BodyWeight> weights = const [],
+  }) => utf8.encode(switch (format) {
+    ExportFormat.json => toJson(tours, weights: weights),
+    ExportFormat.gpx => toGpx(tours),
+  });
 
   static String fileName(List<TourData> tours, ExportFormat format) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -43,9 +48,16 @@ abstract final class TourFiles {
         '-${two(t.hour)}${two(t.minute)}.${format.extension}';
   }
 
-  static String toJson(List<TourData> tours) => jsonEncode({
+  static String toJson(
+    List<TourData> tours, {
+    List<BodyWeight> weights = const [],
+  }) => jsonEncode({
     'format': _format,
     'version': _version,
+    if (weights.isNotEmpty)
+      'weights': [
+        for (final w in weights) [w.time.millisecondsSinceEpoch, w.kilograms],
+      ],
     'tours': [
       for (final data in tours)
         {
@@ -87,6 +99,23 @@ abstract final class TourFiles {
         },
     ],
   });
+
+  /// The body weights in a file that [decode] has accepted.
+  static List<BodyWeight> weights(Uint8List bytes) {
+    try {
+      final json = jsonDecode(utf8.decode(bytes).replaceFirst('\uFEFF', ''));
+      return [
+        for (final w in (json as Map<String, dynamic>)['weights'] as List)
+          BodyWeight(
+            DateTime.fromMillisecondsSinceEpoch(w[0] as int),
+            (w[1] as num).toDouble(),
+          ),
+      ];
+    } catch (_) {
+      // GPX, or a file without weights.
+      return const [];
+    }
+  }
 
   static String toGpx(List<TourData> tours) {
     final xml = XmlBuilder();

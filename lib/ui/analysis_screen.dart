@@ -5,8 +5,10 @@ import '../models.dart';
 import '../services.dart';
 import '../services/health_source.dart';
 import 'bar_chart.dart';
+import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'zone_bars.dart';
 
@@ -52,9 +54,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Auswertung')),
+    appBar: AppBar(
+      title: const Text('Auswertung'),
+      actions: const [SettingsButton()],
+    ),
     body: ListenableBuilder(
-      listenable: Listenable.merge([_services.library, _services.trends]),
+      listenable: Listenable.merge([
+        _services.library,
+        _services.trends,
+        _services.settings,
+      ]),
       builder: (context, _) => RefreshIndicator(
         onRefresh: () => _services.trends.load(force: true),
         child: ListView(
@@ -76,6 +85,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final selected = periods.length - 1 - _back;
     final now = totals[selected];
     final heart = now.averageHeartRate;
+    final sums = distanceSums(tours, DateTime.now());
+    // Some calories can be measured and some estimated: then the sum is an
+    // estimate too.
+    final energies = now.tours.map(_services.settings.energyOf).nonNulls;
+    final energy = energies.isEmpty
+        ? null
+        : (
+            kilocalories: energies.fold(0.0, (sum, e) => sum + e.kilocalories),
+            estimated: energies.any((e) => e.estimated),
+          );
     return [
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -83,6 +102,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           children: [
             SegmentedButton<PeriodKind>(
               showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
               segments: [
                 for (final k in PeriodKind.values)
                   ButtonSegment(value: k, label: Text(k.label)),
@@ -97,7 +119,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               const SizedBox(width: 8),
               FilterChip(
                 showCheckmark: false,
-                label: Text(sport.label),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                tooltip: 'Nur ${sport.label}',
+                label: Icon(
+                  sportIcon(sport),
+                  size: 20,
+                  semanticLabel: sport.label,
+                ),
                 selected: _sport == sport,
                 onSelected: (on) => setState(() => _sport = on ? sport : null),
               ),
@@ -105,12 +133,25 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           ],
         ),
       ),
+      const SizedBox(height: 16),
+      Text('Kilometer', style: theme.textTheme.titleSmall),
+      StatGrid([
+        Stat('Heute', formatKilometres(sums.today)),
+        Stat('Diese Woche', formatKilometres(sums.week)),
+        Stat('Dieser Monat', formatKilometres(sums.month)),
+        Stat('Dieses Jahr', formatKilometres(sums.year)),
+        Stat('Insgesamt', formatKilometres(sums.all)),
+      ]),
       const SizedBox(height: 8),
       Row(
         children: [
           Expanded(
             child: Text(
-              '${_metric.label} pro ${_kind == PeriodKind.week ? 'Woche' : 'Monat'}',
+              '${_metric.label} pro ${switch (_kind) {
+                PeriodKind.week => 'Woche',
+                PeriodKind.month => 'Monat',
+                PeriodKind.year => 'Jahr',
+              }}',
               style: theme.textTheme.titleSmall,
             ),
           ),
@@ -154,8 +195,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           Stat('Strecke', formatDistance(now.distance)),
           Stat('In Bewegung', formatRoughDuration(now.moving)),
           Stat('Anstieg', '${formatNumber(now.ascent.roundToDouble())} m'),
-          if (now.energy case final e?)
-            Stat('Energie', '${formatNumber(e.roundToDouble())} kcal'),
+          if (energy != null) Stat('Energie', formatEnergy(energy)),
           if (heart != null) Stat('Ø Puls', '${heart.round()} bpm'),
         ]),
         const SizedBox(height: 16),

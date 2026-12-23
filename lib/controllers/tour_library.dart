@@ -89,7 +89,9 @@ class TourLibrary extends ChangeNotifier {
 
   /// Adds what newer app versions know about a tour to older ones.
   Future<void> completeSummaries() async {
-    final old = tours.where((t) => t.heartSeconds == null).toList();
+    final old = tours
+        .where((t) => t.heartSeconds == null || t.maxSpeed == null)
+        .toList();
     for (final tour in old) {
       final data = await _store.load(tour.id);
       if (data == null) continue;
@@ -118,7 +120,7 @@ class TourLibrary extends ChangeNotifier {
     await reload();
   }
 
-  Future<({int added, int skipped})> importFile(
+  Future<({int added, int skipped, List<BodyWeight> weights})> importFile(
     Uint8List bytes,
     String fileName,
   ) async {
@@ -127,16 +129,21 @@ class TourLibrary extends ChangeNotifier {
       TourFiles.decode(bytes, fileName: fileName),
     );
     await reload();
-    return result;
+    return (
+      added: result.added,
+      skipped: result.skipped,
+      weights: TourFiles.weights(bytes),
+    );
   }
 
   Future<({Uint8List bytes, String name})> export(
     List<String> ids,
-    ExportFormat format,
-  ) async {
+    ExportFormat format, {
+    List<BodyWeight> weights = const [],
+  }) async {
     final data = [for (final id in ids) ?await _store.load(id)];
     return (
-      bytes: TourFiles.encode(data, format),
+      bytes: TourFiles.encode(data, format, weights: weights),
       name: TourFiles.fileName(data, format),
     );
   }

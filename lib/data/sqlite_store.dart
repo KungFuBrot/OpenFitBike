@@ -18,7 +18,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -34,7 +34,8 @@ class SqliteStore implements TourStore {
               average_heart_rate REAL,
               max_heart_rate REAL,
               energy_kcal REAL,
-              heart_seconds TEXT)''');
+              heart_seconds TEXT,
+              max_speed REAL)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -67,6 +68,9 @@ class SqliteStore implements TourStore {
         onUpgrade: (db, from, _) async {
           if (from < 2) {
             await db.execute('ALTER TABLE tours ADD COLUMN heart_seconds TEXT');
+          }
+          if (from < 3) {
+            await db.execute('ALTER TABLE tours ADD COLUMN max_speed REAL');
           }
         },
       ),
@@ -151,6 +155,7 @@ class SqliteStore implements TourStore {
       'average_heart_rate': t.averageHeartRate,
       'max_heart_rate': t.maxHeartRate,
       'energy_kcal': t.energy,
+      'max_speed': t.maxSpeed,
       'heart_seconds': t.heartSeconds == null
           ? null
           : jsonEncode({
@@ -274,6 +279,7 @@ class SqliteStore implements TourStore {
     averageHeartRate: r['average_heart_rate'] as double?,
     maxHeartRate: r['max_heart_rate'] as double?,
     energy: r['energy_kcal'] as double?,
+    maxSpeed: r['max_speed'] as double?,
     heartSeconds: _heartSeconds(r['heart_seconds'] as String?),
   );
 }

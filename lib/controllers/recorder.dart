@@ -26,6 +26,10 @@ class Recorder extends ChangeNotifier {
   TrackStats stats = TrackStats();
   final track = <TrackPoint>[];
   TrackPoint? lastPoint;
+
+  /// Milliseconds at each heart rate, for the calories during the tour.
+  final _heartMillis = <int, int>{};
+  HealthSample? _lastHeart;
   StreamSubscription<TrackPoint>? _positions;
   StreamSubscription<HealthSample>? _heartRate;
   Timer? _saveTimer;
@@ -55,10 +59,12 @@ class Recorder extends ChangeNotifier {
       await _store.saveTour(tour);
       stats = TrackStats(sport);
       track.clear();
+      _heartMillis.clear();
+      _lastHeart = null;
       lastPoint = null;
       _tour = tour;
       _positions = _location.positions.listen(_onPosition);
-      _heartRate = _sensor.samples.listen(_unsavedHealthAdd);
+      _heartRate = _sensor.samples.listen(_onHeartRate);
       _saveTimer = Timer.periodic(_saveEvery, (_) => _save());
       return null;
     } finally {
@@ -67,7 +73,40 @@ class Recorder extends ChangeNotifier {
     }
   }
 
-  void _unsavedHealthAdd(HealthSample s) => _unsavedHealth.add(s);
+  void _onHeartRate(HealthSample s) {
+    _unsavedHealth.add(s);
+    final last = _lastHeart;
+    _lastHeart = s;
+    if (last == null) return;
+    final millis = s.time.difference(last.time).inMilliseconds;
+    // Longer without a value: the sensor was away.
+    if (millis <= 0 || millis > 60000) return;
+    _heartMillis.update(
+      s.value.round(),
+      (sum) => sum + millis,
+      ifAbsent: () => millis,
+    );
+  }
+
+  /// The running tour as if it ended now.
+  Tour? get snapshot {
+    final tour = _tour;
+    if (tour == null) return null;
+    return Tour(
+      id: tour.id,
+      name: tour.name,
+      sport: tour.sport,
+      start: tour.start,
+      end: DateTime.now(),
+      distance: stats.distance,
+      moving: stats.moving,
+      ascent: stats.ascent,
+      maxSpeed: stats.maxSpeed,
+      heartSeconds: {
+        for (final e in _heartMillis.entries) e.key: (e.value / 1000).round(),
+      },
+    );
+  }
 
   void _onPosition(TrackPoint p) {
     final start = _tour?.start;

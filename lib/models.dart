@@ -145,6 +145,7 @@ class Tour {
     this.maxHeartRate,
     this.energy,
     this.heartSeconds,
+    this.maxSpeed,
   });
 
   final String id;
@@ -164,13 +165,18 @@ class Tour {
   final double? averageHeartRate;
   final double? maxHeartRate;
 
-  /// Kilocalories.
+  /// Kilocalories from Health Connect. Without them the app estimates, see
+  /// `estimateEnergy`.
   final double? energy;
 
   /// Seconds spent at each heart rate. Heart rate zones come from this, so they
   /// stay right when the maximum heart rate changes. Null for tours saved by
   /// version 1.1 or older until the app has added it.
   final Map<int, int>? heartSeconds;
+
+  /// Metres per second. Null for tours saved by version 1.2 or older until the
+  /// app has added it.
+  final double? maxSpeed;
 
   Duration get duration => (end ?? start).difference(start);
 
@@ -191,6 +197,7 @@ class Tour {
     maxHeartRate: maxHeartRate,
     energy: energy,
     heartSeconds: heartSeconds,
+    maxSpeed: maxSpeed,
   );
 }
 
@@ -200,6 +207,13 @@ class TourData {
   final Tour tour;
   final List<TrackPoint> track;
   final List<HealthSample> health;
+}
+
+/// One entry in the user's weight log.
+class BodyWeight {
+  const BodyWeight(this.time, this.kilograms);
+  final DateTime time;
+  final double kilograms;
 }
 
 class Place {

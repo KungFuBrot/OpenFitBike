@@ -49,6 +49,39 @@ void main() {
       expect(hill.ascent, closeTo(100, 6));
     });
 
+    test('the highest speed has to last', () {
+      final s = TrackStats.of([
+        for (var i = 0; i < 60; i++)
+          north(i, i * 5.0, speed: i == 20 ? 19 : (i > 40 && i < 46 ? 9 : 5)),
+      ]);
+      expect(s.maxSpeed, 9);
+      // The phone reports a little less than the way says.
+      final steady = TrackStats.of([
+        for (var i = 0; i < 100; i++) north(i, i * 5.0, speed: 4.8),
+      ]);
+      expect(steady.maxSpeed, steady.averageSpeed);
+      // Files of other apps have no speed, only positions with some error.
+      final file = TrackStats.of([
+        for (var i = 0; i < 120; i++) north(i, i * 5.0 + (i.isEven ? 3 : 0)),
+      ]);
+      expect(file.maxSpeed, inInclusiveRange(4.3, 5.8));
+    });
+
+    test('knows descent and the highest point', () {
+      final s = TrackStats.of([
+        for (var i = 0; i < 400; i++)
+          north(
+            i,
+            i * 5.0,
+            elevation: 100 + (i < 200 ? i * 0.5 : 100 - (i - 200) * 0.25),
+          ),
+      ]);
+      expect(s.ascent, closeTo(100, 6));
+      expect(s.descent, closeTo(50, 6));
+      expect(s.highest, closeTo(200, 3));
+      expect(s.lowest, closeTo(100, 1));
+    });
+
     test('a change of the height reference is no climb', () {
       final s = TrackStats.of([
         for (var i = 0; i < 100; i++)

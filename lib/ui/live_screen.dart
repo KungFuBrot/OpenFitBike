@@ -7,6 +7,7 @@ import '../models.dart';
 import '../services.dart';
 import '../services/health_source.dart';
 import '../services/heart_rate_sensor.dart';
+import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
 import 'sensor_sheet.dart';
@@ -41,7 +42,10 @@ class _LiveScreenState extends State<LiveScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Gesundheit live')),
+    appBar: AppBar(
+      title: const Text('Gesundheit live'),
+      actions: const [SettingsButton()],
+    ),
     body: ListenableBuilder(
       listenable: _live,
       builder: (context, _) => RefreshIndicator(

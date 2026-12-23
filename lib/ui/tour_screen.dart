@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/effort.dart';
 import '../logic/geo.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import '../services.dart';
+import 'settings_screen.dart';
 import 'chart.dart';
 import 'export_sheet.dart';
 import 'format.dart';
@@ -143,41 +145,53 @@ class _TourScreenState extends State<TourScreen> {
           ),
         ],
       ),
-      body: ListView(
-        children: [
-          if (data.track.length > 1)
-            SizedBox(
-              height: 260,
-              child: RideMap(
-                track: [for (final p in data.track) p.position],
-                start: data.track.first.position,
-                destination: data.track.last.position,
-                fit: [for (final p in data.track) p.position],
+      body: ListenableBuilder(
+        listenable: Services.of(context).settings,
+        builder: (context, _) => ListView(
+          children: [
+            if (data.track.length > 1)
+              SizedBox(
+                height: 260,
+                child: RideMap(
+                  track: [for (final p in data.track) p.position],
+                  start: data.track.first.position,
+                  destination: data.track.last.position,
+                  fit: [for (final p in data.track) p.position],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                  ),
+                  const SizedBox(height: 8),
+                  StatGrid(_stats(data)),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _reading ? null : _refreshHealth,
+                    icon: const Icon(Icons.sync),
+                    label: Text(
+                      _reading
+                          ? 'Wird gelesen …'
+                          : 'Gesundheitsdaten nachladen',
+                    ),
+                  ),
+                  if (Services.of(context).settings.weight == null)
+                    TextButton(
+                      onPressed: () => openSettings(context),
+                      child: const Text(
+                        'Gewicht eintragen für Kalorien und Leistung',
+                      ),
+                    ),
+                  ..._charts(context, data),
+                ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
-                ),
-                const SizedBox(height: 8),
-                StatGrid(_stats(data)),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _reading ? null : _refreshHealth,
-                  icon: const Icon(Icons.sync),
-                  label: Text(
-                    _reading ? 'Wird gelesen …' : 'Gesundheitsdaten nachladen',
-                  ),
-                ),
-                ..._charts(context, data),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -189,13 +203,26 @@ class _TourScreenState extends State<TourScreen> {
         .where((s) => s.kind == HealthKind.oxygen)
         .toList();
     final steps = amountWithin(data.health, HealthKind.steps, tour.start, end);
+    final settings = Services.of(context).settings;
+    final energy = settings.energyOf(tour);
+    final power = tour.sport == Sport.cycling
+        ? meanPower(estimatePower(data.track, settings.bodyAt(tour.start)))
+        : null;
+    final stats = TrackStats.of(data.track, tour.sport);
     return [
       Stat('Strecke', formatDistance(tour.distance)),
       Stat('Zeit', formatDuration(tour.duration)),
       Stat('In Bewegung', formatDuration(tour.moving)),
       Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
+      if (tour.maxSpeed case final v? when v > 0)
+        Stat('Max. Tempo', formatSpeed(v)),
+      if (power != null) Stat('Ø Leistung', formatPower(power)),
       Stat('Anstieg', '${tour.ascent.round()} m'),
-      if (tour.energy case final e?) Stat('Energie', '${formatNumber(e)} kcal'),
+      if (stats.highest case final top?) ...[
+        Stat('Abstieg', '${stats.descent.round()} m'),
+        Stat('Höchster Punkt', '${top.round()} m'),
+      ],
+      if (energy != null) Stat('Energie', formatEnergy(energy)),
       if (tour.averageHeartRate case final h?)
         Stat('Ø Puls', '${h.round()} bpm'),
       if (tour.maxHeartRate case final h?)
@@ -222,17 +249,36 @@ class _TourScreenState extends State<TourScreen> {
       final value = b.speed ?? distanceBetween(a.position, b.position) / dt;
       if (value < 35) speed.add(ChartPoint(seconds(b.time), value * 3.6));
     }
-    final elevation = [
-      for (final p in data.track)
-        if (p.elevation case final e?) ChartPoint(seconds(p.time), e),
-    ];
-    String time(double x) => formatDuration(Duration(seconds: x.round()));
+    // Height over the way, not over time: a rest is no plateau.
+    final elevation = <ChartPoint>[];
+    final way = TrackStats(data.tour.sport);
+    for (final p in data.track) {
+      final before = way.distance;
+      way.add(p);
+      if (p.elevation case final e?
+          when elevation.isEmpty || way.distance > before) {
+        elevation.add(ChartPoint(way.distance, e));
+      }
+    }
+    final settings = Services.of(context).settings;
+    final power = data.tour.sport == Sport.cycling
+        ? [
+            for (final p in estimatePower(
+              data.track,
+              settings.bodyAt(start),
+              stretch: const Duration(minutes: 1),
+            ))
+              ChartPoint(seconds(p.time), p.watts),
+          ]
+        : const <ChartPoint>[];
     Widget chart(
       String title,
       List<ChartPoint> points,
       Color color,
-      String unit,
-    ) => Padding(
+      String unit, {
+      String Function(double) formatX = _time,
+      double maxGap = 90,
+    }) => Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,7 +289,8 @@ class _TourScreenState extends State<TourScreen> {
             label: title,
             points: thinOut(points),
             color: color,
-            formatX: time,
+            formatX: formatX,
+            maxGap: maxGap,
             formatY: (y) => '${y.round()} $unit',
           ),
         ],
@@ -261,9 +308,26 @@ class _TourScreenState extends State<TourScreen> {
       if (speed.length > 1)
         chart('Tempo (km/h)', speed, ChartColors.speed(context), 'km/h'),
       if (elevation.length > 1)
-        chart('Höhe (m)', elevation, ChartColors.elevation(context), 'm'),
+        chart(
+          'Höhenprofil (m)',
+          elevation,
+          ChartColors.elevation(context),
+          'm',
+          formatX: formatDistance,
+          maxGap: double.infinity,
+        ),
+      if (power.length > 1)
+        chart(
+          'Leistung, grob geschätzt (W)',
+          power,
+          ChartColors.power(context),
+          'W',
+          maxGap: 150,
+        ),
     ];
   }
+
+  static String _time(double x) => formatDuration(Duration(seconds: x.round()));
 }
 
 class _NameDialog extends StatefulWidget {

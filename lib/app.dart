@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
+import 'controllers/user_settings.dart';
 import 'services.dart';
 import 'ui/analysis_screen.dart';
 import 'ui/live_screen.dart';
@@ -17,19 +18,28 @@ class OpenFitBikeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Services(
     services: services,
-    child: MaterialApp(
-      title: 'OpenFitBike',
-      debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
-      builder: (context, child) => demoMode
-          ? Banner(
-              message: 'DEMO',
-              location: BannerLocation.bottomEnd,
-              child: child!,
-            )
-          : child!,
-      home: const Home(),
+    child: ListenableBuilder(
+      listenable: services.settings,
+      builder: (context, home) => MaterialApp(
+        title: 'OpenFitBike',
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        themeMode: switch (services.settings.appearance) {
+          Appearance.system => ThemeMode.system,
+          Appearance.light => ThemeMode.light,
+          Appearance.dark => ThemeMode.dark,
+        },
+        builder: (context, child) => demoMode
+            ? Banner(
+                message: 'DEMO',
+                location: BannerLocation.bottomEnd,
+                child: child!,
+              )
+            : child!,
+        home: home,
+      ),
+      child: const Home(),
     ),
   );
 
@@ -63,7 +73,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _start() async {
     _services.live.resume();
     unawaited(_services.sensor.restore());
-    unawaited(_services.settings.load());
     final recovered = await _services.library.recover();
     await _services.library.reload();
     if (recovered > 0 && mounted) {

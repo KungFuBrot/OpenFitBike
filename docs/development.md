@@ -36,6 +36,10 @@
 
 **Heart rate zones.** Five zones from 50 % of the maximum heart rate up, in steps of 10 %. The maximum is a measured value or estimated as 208 - 0.7 x age (Tanaka 2001). Each tour stores the seconds per heart rate instead of the zones, so a new maximum also corrects old tours.
 
+**Calories.** Measured values from Health Connect go first. Without them the app estimates, and marks the number with ≈. With a heart rate for at least half of the tour it uses the formula of [Keytel et al. 2005](https://pubmed.ncbi.nlm.nih.gov/15966347/). Otherwise it uses the speed (Compendium of Physical Activities) on the bike, and the walking equation of the American College of Sports Medicine on a hike. Estimates are calculated for display and not stored, so new body data also corrects old tours. Each tour uses the weight of its time.
+
+**Power on the pedals.** Rolling resistance, air drag, climbing and acceleration, over stretches of 30 s, divided by 0.96 for the drivetrain. Drag and rolling values per kind of bike are assumptions (`BikeKind` in `lib/logic/effort.dart`). Wind, drafting and the surface are unknown. GPS heights are averaged over 300 m, because an error of one metre in 30 s is already 30 W. In a test with simulated height errors the mean stayed within 15 % below and 25 % above the right value. No estimate for e-bikes.
+
 **Trends.** Resting heart rate and HRV are read from Health Connect each time and not stored. Health Connect gives an app only data from 30 days before the permission was granted, so the 90 days fill up over time.
 
 **Places in between.** BRouter gets all points in one request. The app then finds where the route passes each place, so the navigation knows which ones are still ahead. After leaving the route, only those stay in the new one. A new place goes where it costs the smallest detour, and can be dragged elsewhere.
@@ -48,7 +52,7 @@
 - BRouter's public server refuses very long routes. 68 km worked in a test.
 - Portrait only.
 - Elevation comes from GPS, so the ascent of a tour is an estimate.
-- Health data is excluded from Android's cloud backup, so export tours before changing phones.
+- Health data is excluded from Android's cloud backup, so export all tours before changing phones. The app's own format then also holds the weight log. A single exported tour does not, because it is often given to others.
 
 ## Tests
 

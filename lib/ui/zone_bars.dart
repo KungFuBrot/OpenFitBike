@@ -1,11 +1,10 @@
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controllers/user_settings.dart';
 import '../logic/analysis.dart';
 import '../services.dart';
+import 'settings_screen.dart';
 import 'chart.dart';
 import 'format.dart';
 
@@ -40,7 +39,7 @@ class ZoneBars extends StatelessWidget {
                 ),
                 if (maximum != null)
                   TextButton(
-                    onPressed: () => showHeartRateDialog(context),
+                    onPressed: () => openSettings(context),
                     child: Text('Maximalpuls $maximum'),
                   ),
               ],
@@ -53,7 +52,7 @@ class ZoneBars extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               OutlinedButton(
-                onPressed: () => showHeartRateDialog(context),
+                onPressed: () => openSettings(context),
                 child: const Text('Angeben'),
               ),
             ] else if (total == Duration.zero)
@@ -120,104 +119,4 @@ class ZoneBars extends StatelessWidget {
         : formatRoughDuration(time);
     return '$text\n$percent %';
   }
-}
-
-/// Asks for what the heart rate zones need.
-Future<void> showHeartRateDialog(BuildContext context) => showDialog(
-  context: context,
-  builder: (_) => _HeartRateDialog(Services.of(context).settings),
-);
-
-class _HeartRateDialog extends StatefulWidget {
-  const _HeartRateDialog(this.settings);
-  final UserSettings settings;
-
-  @override
-  State<_HeartRateDialog> createState() => _HeartRateDialogState();
-}
-
-class _HeartRateDialogState extends State<_HeartRateDialog> {
-  late final _year = TextEditingController(
-    text: widget.settings.birthYear?.toString(),
-  );
-  late final _measured = TextEditingController(
-    text: widget.settings.measuredMaxHeartRate?.toString(),
-  );
-  String? _yearProblem;
-  String? _measuredProblem;
-
-  @override
-  void dispose() {
-    _year.dispose();
-    _measured.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final now = DateTime.now().year;
-    final year = int.tryParse(_year.text);
-    final measured = int.tryParse(_measured.text);
-    setState(() {
-      _yearProblem =
-          _year.text.isNotEmpty &&
-              (year == null || year < now - 110 || year > now - 5)
-          ? 'Bitte ein Jahr wie 1985 eingeben'
-          : null;
-      _measuredProblem =
-          _measured.text.isNotEmpty &&
-              (measured == null || measured < 100 || measured > 230)
-          ? 'Bitte einen Wert von 100 bis 230 eingeben'
-          : null;
-    });
-    if (_yearProblem != null || _measuredProblem != null) return;
-    widget.settings.saveHeartRate(measuredMax: measured, birthYear: year);
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Maximalpuls'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Aus dem Geburtsjahr schätzt die App den Maximalpuls. Ein '
-            'gemessener Wert ist genauer und geht vor. Beides bleibt auf '
-            'dem Handy.',
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _year,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: 'Geburtsjahr',
-              errorText: _yearProblem,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _measured,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: 'Gemessener Maximalpuls',
-              helperText: 'Nur wenn bekannt',
-              errorText: _measuredProblem,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Abbrechen'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Speichern')),
-    ],
-  );
 }

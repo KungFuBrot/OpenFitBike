@@ -89,6 +89,32 @@ void main() {
       expect(months[10].end, DateTime(2026, 3));
     });
 
+    test('years go back five', () {
+      final years = Period.last(PeriodKind.year, DateTime(2026, 12, 31, 23));
+      expect(years.length, 5);
+      expect(years.first.start, DateTime(2022));
+      expect(years.last.label, '2026');
+      expect(years.last.contains(DateTime(2026, 12, 31, 23, 59)), isTrue);
+    });
+
+    test('distances add up from today to everything', () {
+      // Wednesday.
+      final now = DateTime(2026, 4, 1, 20);
+      final sums = distanceSums([
+        tour(DateTime(2026, 4, 1, 7), km: 1),
+        tour(DateTime(2026, 3, 30, 7), km: 2),
+        tour(DateTime(2026, 3, 29, 7), km: 4),
+        tour(DateTime(2025, 12, 31), km: 8),
+      ], now);
+      expect(sums, (
+        today: 1000.0,
+        week: 3000.0,
+        month: 1000.0,
+        year: 7000.0,
+        all: 15000.0,
+      ));
+    });
+
     test('sum up their tours', () {
       final totals = Totals([
         tour(at(0), km: 10, heart: {100: 60}),
@@ -99,7 +125,6 @@ void main() {
       expect(totals.moving, const Duration(minutes: 150));
       expect(totals.heartSeconds, {100: 120, 130: 60});
       expect(totals.averageHeartRate, 110);
-      expect(totals.energy, isNull);
       expect(Totals([]).averageHeartRate, isNull);
     });
   });

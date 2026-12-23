@@ -4,11 +4,14 @@ import 'package:flutter/services.dart' show MethodChannel, StandardMessageCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openfitbike/app.dart';
+import 'package:openfitbike/controllers/user_settings.dart';
 import 'package:openfitbike/data/memory_store.dart';
 import 'package:openfitbike/logic/stats.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/health_source.dart';
+import 'package:openfitbike/ui/analysis_screen.dart';
+import 'package:openfitbike/ui/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
@@ -147,37 +150,94 @@ void main() {
     expect(find.text('Ø Puls'), findsOneWidget);
     expect(find.text('125 bpm'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Angeben'));
+    /// Scrolls the list on [screen] until [target] is there.
+    Future<void> reveal(Type screen, Finder target, [double by = 150]) async {
+      await tester.scrollUntilVisible(
+        target,
+        by,
+        scrollable: find
+            .descendant(
+              of: find.byType(screen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await reveal(AnalysisScreen, find.text('Angeben'));
     await tester.tap(find.text('Angeben'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, '20');
-    await tester.tap(find.text('Speichern'));
+    Future<void> enter(String label, String text) async {
+      final field = find.widgetWithText(TextField, label);
+      await reveal(SettingsScreen, field);
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+    }
+
+    await enter('Gewicht heute', '80,5');
+    await tester.tap(find.text('Eintragen'));
     await tester.pumpAndSettle();
+    expect(services.settings.weight, 80.5);
+    await enter('Größe', '180');
+    expect(find.text('BMI 24,8'), findsOneWidget);
+    await enter('Gemessener Maximalpuls', '20');
     expect(find.textContaining('100 bis 230'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, '190');
-    await tester.tap(find.text('Speichern'));
+    expect(services.settings.maxHeartRate, isNull);
+    await enter('Gemessener Maximalpuls', '190');
+    await enter('Geburtsjahr', '${now.year - 40}');
+    await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Maximalpuls 190'), findsOneWidget);
+    // Both tours together: 20 min at 150 and 20 min at 100 bpm.
+    expect(find.textContaining(RegExp(r'^≈ 3\d0 kcal$')), findsOneWidget);
     // 150 is 79 % and 100 is 53 % of 190.
     expect(find.text('20 min\n50 %'), findsNWidgets(2));
 
     // Only the bike tour is left.
     await tester.drag(find.byType(ListView).last, const Offset(0, 900));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilterChip, 'Radfahren'));
+    await tester.ensureVisible(find.byTooltip('Nur Radfahren'));
     await tester.pumpAndSettle();
-    expect(find.text('150 bpm'), findsOneWidget);
-    expect(find.text('20 min\n100 %'), findsOneWidget);
+    await tester.tap(find.byTooltip('Nur Radfahren'));
+    await tester.pumpAndSettle();
+    await reveal(AnalysisScreen, find.text('150 bpm'));
+    await reveal(AnalysisScreen, find.text('20 min\n100 %'));
 
-    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
-    await tester.pumpAndSettle();
-    expect(
+    await reveal(
+      AnalysisScreen,
       find.text(
         'Letzte 7 Tage im Schnitt 55 bpm, in den 4 Wochen davor 59 bpm',
       ),
-      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+    services.live.pause();
+  });
+
+  testWidgets('switches to dark mode and keeps it', (tester) async {
+    final services = AppServices(
+      store: MemoryStore(),
+      health: FakeHealth(),
+      sensor: FakeSensor(),
+      location: FakeLocation(),
+    );
+    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pumpAndSettle();
+    Brightness brightness() =>
+        Theme.of(tester.element(find.byType(Scaffold).last)).brightness;
+    expect(brightness(), Brightness.light);
+    await tester.tap(find.byTooltip('Einstellungen und Körperdaten').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dunkel'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+
+    final next = UserSettings();
+    await next.load();
+    expect(next.appearance, Appearance.dark);
+    await tester.tap(find.text('Wie Handy'));
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
     services.live.pause();
   });
 }

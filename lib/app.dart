@@ -166,10 +166,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: _tab,
-      onDestinationSelected: (i) {
-        setState(() => _tab = i);
-        if (i == 4) _services.trends.load();
-      },
+      onDestinationSelected: (i) => setState(() => _tab = i),
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.favorite_outline),

@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/analysis.dart';
 import '../models.dart';
 import '../services.dart';
 import 'export_sheet.dart';
@@ -105,16 +106,70 @@ class ToursScreen extends StatelessWidget {
                   ),
                 ),
               )
-            : ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: library.tours.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, i) => Entrance(
-                  key: ValueKey(library.tours[i].id),
-                  index: i,
-                  child: _TourCard(library.tours[i]),
-                ),
-              ),
+            : _byMonth(library.tours),
+      ),
+    );
+  }
+}
+
+/// The tours under the name of their month, with its kilometres.
+Widget _byMonth(List<Tour> tours) {
+  final rows = <Widget>[];
+  DateTime? month;
+  for (final tour in tours) {
+    final start = DateTime(tour.start.year, tour.start.month);
+    if (start != month) {
+      month = start;
+      rows.add(
+        _MonthTitle(start, [
+          for (final t in tours)
+            if (t.start.year == start.year && t.start.month == start.month) t,
+        ]),
+      );
+    }
+    rows.add(
+      Entrance(
+        key: ValueKey(tour.id),
+        index: rows.length,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _TourCard(tour),
+        ),
+      ),
+    );
+  }
+  return ListView.builder(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    itemCount: rows.length,
+    itemBuilder: (_, i) => rows[i],
+  );
+}
+
+class _MonthTitle extends StatelessWidget {
+  const _MonthTitle(this.month, this.tours);
+  final DateTime month;
+  final List<Tour> tours;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final metres = tours.fold(0.0, (sum, t) => sum + t.distance);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              Period(PeriodKind.month, month, month).label,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          Text(
+            '${tours.length == 1 ? '1 Tour' : '${tours.length} Touren'}, '
+            '${formatKilometres(metres)}',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
       ),
     );
   }

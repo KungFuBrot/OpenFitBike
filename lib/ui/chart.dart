@@ -40,6 +40,8 @@ class LineChart extends StatefulWidget {
     this.maxGap = 90,
     this.minSpanX = 1,
     this.minSpanY = 1,
+    this.colorAt,
+    this.band,
     this.height = 140,
   });
 
@@ -59,6 +61,12 @@ class LineChart extends StatefulWidget {
   /// it jump.
   final double minSpanX;
   final double minSpanY;
+
+  /// Colours the line by the height of its values instead of in [color].
+  final Color Function(double y)? colorAt;
+
+  /// The usual range, shown as a stripe behind the line.
+  final (double, double)? band;
   final double height;
 
   @override
@@ -130,6 +138,8 @@ class _LineChartState extends State<LineChart>
                 maxGap: widget.maxGap,
                 minSpanX: widget.minSpanX,
                 minSpanY: widget.minSpanY,
+                colorAt: widget.colorAt,
+                band: widget.band,
                 touchX: _touchX,
                 reveal: _reveal,
               ),
@@ -154,6 +164,8 @@ class _LinePainter extends CustomPainter {
     required this.maxGap,
     required this.minSpanX,
     required this.minSpanY,
+    required this.colorAt,
+    required this.band,
     required this.touchX,
     required this.reveal,
   }) : super(repaint: reveal);
@@ -169,6 +181,8 @@ class _LinePainter extends CustomPainter {
   final double maxGap;
   final double minSpanX;
   final double minSpanY;
+  final Color Function(double y)? colorAt;
+  final (double, double)? band;
   final double? touchX;
   final Animation<double> reveal;
 
@@ -183,6 +197,10 @@ class _LinePainter extends CustomPainter {
     final x0 = min(points.first.x, x1 - minSpanX);
     var low = points.map((p) => p.y).reduce(min);
     var high = points.map((p) => p.y).reduce(max);
+    if (band case (final from, final to)?) {
+      low = min(low, from);
+      high = max(high, to);
+    }
     final missing = minSpanY - (high - low);
     if (missing > 0) {
       low -= missing / 2;
@@ -196,6 +214,12 @@ class _LinePainter extends CustomPainter {
     double px(double x) => _left + (x - x0) / (x1 - x0) * width;
     double py(double y) => _top + (1 - (y - y0) / (y1 - y0)) * height;
 
+    if (band case (final from, final to)?) {
+      canvas.drawRect(
+        Rect.fromLTRB(_left, py(to), size.width - _right, py(from)),
+        Paint()..color = color.withValues(alpha: 0.14),
+      );
+    }
     final gridPaint = Paint()
       ..color = grid
       ..strokeWidth = 1;
@@ -242,6 +266,12 @@ class _LinePainter extends CustomPainter {
       }
     }
     closeArea(points.length - 1);
+    final plot = Rect.fromLTWH(0, _top, size.width, height);
+    // From the top of the chart to its bottom.
+    final shades = [
+      for (var i = 0; i <= 12; i++)
+        colorAt?.call(y1 - (y1 - y0) * i / 12) ?? color,
+    ];
     canvas
       ..save()
       ..clipRect(
@@ -259,15 +289,19 @@ class _LinePainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              color.withValues(alpha: 0.22),
-              color.withValues(alpha: 0.02),
+              for (final (i, c) in shades.indexed)
+                c.withValues(alpha: 0.24 - 0.22 * i / (shades.length - 1)),
             ],
-          ).createShader(Rect.fromLTWH(0, _top, size.width, height)),
+          ).createShader(plot),
       )
       ..drawPath(
         path,
         Paint()
-          ..color = color
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: shades,
+          ).createShader(plot)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
           ..strokeCap = StrokeCap.round
@@ -290,7 +324,7 @@ class _LinePainter extends CustomPainter {
         ..strokeWidth = 1,
     );
     canvas.drawCircle(at, 6, Paint()..color = surface);
-    canvas.drawCircle(at, 4, Paint()..color = color);
+    canvas.drawCircle(at, 4, Paint()..color = colorAt?.call(hit.y) ?? color);
     final tip = _text('${formatY(hit.y)}  ·  ${formatX(hit.x)}', surface);
     final tipWidth = tip.width + 16;
     final tipLeft = (at.dx - tipWidth / 2)
@@ -327,5 +361,6 @@ class _LinePainter extends CustomPainter {
       old.points != points ||
       old.touchX != touchX ||
       old.color != color ||
-      old.ink != ink;
+      old.ink != ink ||
+      old.band != band;
 }

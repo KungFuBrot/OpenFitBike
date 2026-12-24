@@ -9,15 +9,16 @@ import '../models.dart';
 import '../services.dart';
 import '../services/health_source.dart';
 import '../services/heart_rate_sensor.dart';
-import 'battery_hint.dart';
 import 'chart.dart';
 import 'format.dart';
 import 'health_check_screen.dart';
+import 'health_value_screen.dart';
+import 'health_values.dart';
+import 'heart_colors.dart';
 import 'motion.dart';
 import 'sensor_sheet.dart';
 import 'settings_screen.dart';
 import 'sleep_screen.dart';
-import 'stat_grid.dart';
 import 'visible_builder.dart';
 
 /// Current health data.
@@ -75,7 +76,7 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Gesundheit live'),
+      title: const Text('Gesundheit'),
       actions: const [SettingsButton()],
     ),
     body: RefreshIndicator(
@@ -89,19 +90,13 @@ class _LiveScreenState extends State<LiveScreen> {
             listenable: Listenable.merge([_live, _clock]),
             builder: (_) => _HeartRateCard(_live),
           ),
-          const SizedBox(height: 12),
-          VisibleBuilder(listenable: _live, builder: (_) => _SensorCard(_live)),
-          const SizedBox(height: 12),
           VisibleBuilder(
             listenable: _sleep,
             builder: (_) => _sleep.last == null && _sleep.loaded
                 ? const _NoSleepCard()
                 : _SleepCard(_sleep.last),
           ),
-          VisibleBuilder(
-            listenable: Listenable.merge([_live, _clock]),
-            builder: (_) => _HealthConnectCard(_live, onRefresh: _refresh),
-          ),
+          VisibleBuilder(listenable: _live, builder: (_) => _Values(_live)),
         ],
       ),
     ),
@@ -119,11 +114,14 @@ class _HeartRateCard extends StatelessWidget {
     final history = live.heartChart;
     final age = heart == null ? null : DateTime.now().difference(heart.time);
     final isLive = age != null && age <= LiveController.live;
-    final red = ChartColors.heartRate(context);
     final maximum = Services.of(context).settings.maxHeartRate;
+    final color = heart == null
+        ? theme.colorScheme.outline
+        : heartColor(heart.value, maximum);
     final hrv = live.liveHrv;
     return AnimatedContainer(
-      duration: motion(context, 500),
+      duration: motion(context, 800),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
@@ -131,72 +129,119 @@ class _HeartRateCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             Color.alphaBlend(
-              red.withValues(alpha: isLive ? 0.22 : 0),
+              color.withValues(alpha: isLive ? 0.30 : 0.10),
               theme.colorScheme.surfaceContainerLow,
             ),
             theme.colorScheme.surfaceContainerLow,
           ],
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: heart == null
+              ? null
+              : () => openHealthValue(context, HealthKind.heartRate),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                BeatingHeart(
-                  beatsPerMinute: isLive ? heart!.value.round() : null,
-                  color: isLive ? red : theme.colorScheme.outline,
+                Row(
+                  children: [
+                    BeatingHeart(
+                      beatsPerMinute: isLive ? heart!.value.round() : null,
+                      color: isLive ? color : theme.colorScheme.outline,
+                    ),
+                    const SizedBox(width: 16),
+                    Text(
+                      heart == null ? '–' : '${heart.value.round()}',
+                      style: theme.textTheme.displayLarge,
+                    ),
+                    const SizedBox(width: 8),
+                    Text('bpm', style: theme.textTheme.titleMedium),
+                    const Spacer(),
+                    _SensorButton(live),
+                  ],
                 ),
-                const SizedBox(width: 16),
-                Text(
-                  heart == null ? '–' : '${heart.value.round()}',
-                  style: theme.textTheme.displayLarge,
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(switch ((heart, isLive)) {
+                    (null, _) => 'Noch kein Puls.',
+                    (_, false) => 'Gemessen ${formatAge(age!)}',
+                    (final heart?, true) when maximum != null =>
+                      'Zone ${HeartZone.of(heart.value, maximum).label}, '
+                          '${(100 * heart.value / maximum).round()} % vom '
+                          'Maximalpuls',
+                    _ => 'Live',
+                  }),
                 ),
-                const SizedBox(width: 8),
-                Text('bpm', style: theme.textTheme.titleMedium),
+                if (live.sensorName == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: FilledButton.tonal(
+                      onPressed: () => showSensorSheet(context),
+                      child: const Text('Pulssensor verbinden'),
+                    ),
+                  ),
+                if (isLive && hrv != null)
+                  Text(
+                    'HRV jetzt ${hrv.round()} ms. Aussagekräftig nur in Ruhe.',
+                  ),
+                if (history.length > 1) ...[
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    // A tap belongs to the card and opens the page with the big chart.
+                    child: IgnorePointer(
+                      child: LineChart(
+                        label: 'Puls der letzten Stunde',
+                        color: ChartColors.heartRate(context),
+                        colorAt: (y) => heartColor(y, maximum),
+                        points: history,
+                        minSpanX: 300,
+                        minSpanY: 20,
+                        height: 120,
+                        formatX: (x) => formatTime(
+                          DateTime.fromMillisecondsSinceEpoch(
+                            (x * 1000).round(),
+                          ),
+                        ),
+                        formatY: (y) => '${y.round()} bpm',
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            Text(
-              heart == null
-                  ? 'Noch kein Puls. Verbinde den Fitbit Air oder erlaube '
-                        'den Zugriff auf Health Connect.'
-                  : isLive
-                  ? 'Live, ${_source(heart)}'
-                  : 'Gemessen ${formatAge(age!)}, ${_source(heart)}',
-            ),
-            if (isLive && maximum != null)
-              Text(
-                'Zone ${HeartZone.of(heart!.value, maximum).label} '
-                '(${(100 * heart.value / maximum).round()} % vom Maximalpuls)',
-              ),
-            if (isLive && hrv != null)
-              Text('HRV jetzt ${hrv.round()} ms. Aussagekräftig nur in Ruhe.'),
-            if (history.length > 1) ...[
-              const SizedBox(height: 16),
-              Text('Letzte Stunde', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              LineChart(
-                label: 'Puls der letzten Stunde',
-                color: ChartColors.heartRate(context),
-                points: history,
-                minSpanX: 300,
-                minSpanY: 20,
-                formatX: (x) => formatTime(
-                  DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
-                ),
-                formatY: (y) => '${y.round()} bpm',
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
 
-  static String _source(HealthSample s) =>
-      s.source == bluetoothSource ? 'über Bluetooth' : 'aus ${s.source}';
+/// Shows by its icon whether the sensor is connected. Everything else about it
+/// is in the sheet behind.
+class _SensorButton extends StatelessWidget {
+  const _SensorButton(this.live);
+  final LiveController live;
+
+  @override
+  Widget build(BuildContext context) {
+    if (live.sensorName == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final connected = live.sensorState == SensorState.connected;
+    return IconButton(
+      tooltip: 'Pulssensor: ${sensorStateLabel(live.sensorState)}',
+      onPressed: () => showSensorSheet(context),
+      icon: Icon(
+        connected ? Icons.bluetooth_connected : Icons.bluetooth_searching,
+        size: 20,
+        color: connected ? scheme.onSurfaceVariant : scheme.error,
+      ),
+    );
+  }
 }
 
 /// The last night in short. Opens the page with the sleep stages.
@@ -211,7 +256,7 @@ class _SleepCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Entrance(
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.only(top: 12),
         child: Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -257,16 +302,13 @@ class _SleepCard extends StatelessWidget {
   }
 }
 
-void _openCheck(BuildContext context) => Navigator.of(context)
-    .push(MaterialPageRoute<void>(builder: (_) => const HealthCheckScreen()));
-
 /// Stands in for the last night while Health Connect has none.
 class _NoSleepCard extends StatelessWidget {
   const _NoSleepCard();
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.only(top: 12),
     child: Card(
       clipBehavior: Clip.antiAlias,
       child: ListTile(
@@ -277,110 +319,111 @@ class _NoSleepCard extends StatelessWidget {
           'Health Connect weitergegeben. Tippe hier für die Einrichtung.',
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => _openCheck(context),
+        onTap: () => openHealthCheck(context),
       ),
     ),
   );
 }
 
-class _SensorCard extends StatelessWidget {
-  const _SensorCard(this.live);
+/// Everything from Health Connect, in groups.
+class _Values extends StatelessWidget {
+  const _Values(this.live);
   final LiveController live;
+
+  static const _groups = [
+    (
+      'Aktivität heute',
+      [HealthKind.steps, HealthKind.activeEnergy, HealthKind.totalEnergy],
+    ),
+    (
+      'Erholung',
+      [
+        HealthKind.restingHeartRate,
+        HealthKind.hrv,
+        HealthKind.respiratoryRate,
+        HealthKind.oxygen,
+        HealthKind.skinTemperature,
+      ],
+    ),
+    (
+      'Fitness und Messungen',
+      [HealthKind.vo2Max, HealthKind.systolic, HealthKind.bodyTemperature],
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final name = live.sensorName;
-    final settings = Services.of(context).settings;
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: Icon(
-              live.sensorState == SensorState.connected
-                  ? Icons.bluetooth_connected
-                  : Icons.bluetooth,
+    final values = live.values;
+    if (live.access != HealthAccess.granted) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: _AccessCard(live),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (live.readFailed)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 16, 4, 0),
+            child: Text(
+              'Lesen fehlgeschlagen. Die App versucht es gleich noch einmal.',
             ),
-            title: Text(name ?? 'Live-Puls über Bluetooth'),
-            subtitle: Text(switch (live.sensorState) {
-              SensorState.off when name == null => 'Kein Sensor verbunden',
-              SensorState.off => 'Nicht verbunden',
-              SensorState.searching =>
-                'Nicht in Reichweite. Die App sucht weiter.',
-              SensorState.connecting => 'Verbindet …',
-              SensorState.connected => 'Verbunden',
-            }),
-            trailing: name == null
-                ? FilledButton(
-                    onPressed: () => showSensorSheet(context),
-                    child: const Text('Verbinden'),
-                  )
-                : TextButton(
-                    onPressed: Services.of(context).sensor.forget,
-                    child: const Text('Trennen'),
-                  ),
           ),
-          if (name != null)
-            ListenableBuilder(
-              listenable: settings,
-              builder: (context, _) => Column(
-                children: [
-                  SwitchListTile(
-                    title: const Text('Auch bei gesperrtem Bildschirm'),
-                    subtitle: const Text(
-                      'Der Puls läuft im Hintergrund weiter und steht in '
-                      'einer Benachrichtigung. Braucht mehr Akku.',
-                    ),
-                    value: settings.backgroundPulse,
-                    onChanged: (on) =>
-                        settings.update((s) => s.backgroundPulse = on),
-                  ),
-                  if (settings.backgroundPulse)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: BatteryHint(),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+        for (final (title, kinds) in _groups)
+          if ([
+                for (final kind in kinds)
+                  if (values[kind] case final sample?)
+                    HealthTile(
+                      kind,
+                      formatHealth(
+                        kind,
+                        sample.value,
+                        diastolic: values[HealthKind.diastolic]?.value,
+                      ),
+                      note: _age(sample.time),
+                    )
+                  // Always shown: early in the morning there are none yet, and a
+                  // missing field would look forgotten.
+                  else if (kind == HealthKind.steps)
+                    const HealthTile(HealthKind.steps, '–', note: 'noch keine'),
+              ]
+              case final tiles when tiles.isNotEmpty)
+            HealthTiles(title, tiles),
+        // Only while there is something to do. Later it is in the settings.
+        if (live.moreToAllow || values.length < 4)
+          TextButton(
+            onPressed: () => openHealthCheck(context),
+            child: const Text('Warum fehlen Werte?'),
+          ),
+      ],
     );
+  }
+
+  /// Only for values that are older than the last night.
+  static String? _age(DateTime time) {
+    final age = DateTime.now().difference(time);
+    return age.inHours < 24 ? null : formatAge(age);
   }
 }
 
-class _HealthConnectCard extends StatelessWidget {
-  const _HealthConnectCard(this.live, {required this.onRefresh});
+/// Asks for the access to Health Connect.
+class _AccessCard extends StatelessWidget {
+  const _AccessCard(this.live);
   final LiveController live;
-  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final lastRead = live.lastRead;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Health Connect',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                if (live.access == HealthAccess.granted)
-                  IconButton(
-                    tooltip: 'Jetzt neu lesen',
-                    onPressed: onRefresh,
-                    icon: const Icon(Icons.refresh),
-                  ),
-              ],
-            ),
+            Text('Schlaf und Gesundheit', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
             ...switch (live.access) {
-              null => const [Text('Wird geprüft …')],
               HealthAccess.unavailable => const [
                 Text('Auf diesem Gerät gibt es kein Health Connect.'),
               ],
@@ -395,7 +438,8 @@ class _HealthConnectCard extends StatelessWidget {
               HealthAccess.notGranted => [
                 const Text(
                   'Google Health legt die Daten des Fitbit Air in Health '
-                  'Connect ab. Erlaube der App, sie zu lesen.',
+                  'Connect ab. Erlaube der App, sie zu lesen. Andere Apps '
+                  'bekommen dadurch keinen Zugriff.',
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
@@ -409,91 +453,11 @@ class _HealthConnectCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
               ],
-              HealthAccess.granted => [
-                Text(
-                  live.readFailed
-                      ? 'Lesen fehlgeschlagen. Die App versucht es gleich '
-                            'noch einmal.'
-                      : lastRead == null
-                      ? 'Wird gelesen …'
-                      : 'Gelesen ${formatAge(DateTime.now().difference(lastRead))}. '
-                            'Neue Werte kommen, sobald Google Health das '
-                            'Armband synchronisiert.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                StatGrid(columns: 2, [
-                  // Always shown: early in the morning there are none yet,
-                  // and a missing field would look forgotten.
-                  if (!live.values.containsKey(HealthKind.steps))
-                    Stat(
-                      '${HealthKind.steps.label} heute',
-                      '–',
-                      note: 'noch keine',
-                      icon: _icon(HealthKind.steps),
-                    ),
-                  for (final kind in HealthKind.values)
-                    if (_value(live.values, kind) case final text?)
-                      Stat(
-                        kind.isAmount
-                            ? '${kind.label} heute'
-                            : kind == HealthKind.systolic
-                            ? 'Blutdruck'
-                            : kind.label,
-                        text,
-                        note: formatAge(
-                          DateTime.now().difference(live.values[kind]!.time),
-                        ),
-                        icon: _icon(kind),
-                      ),
-                ]),
-                if (live.moreToAllow)
-                  TextButton(
-                    onPressed: live.requestAccess,
-                    child: const Text('Weitere Werte freigeben'),
-                  ),
-                TextButton(
-                  onPressed: () => _openCheck(context),
-                  child: const Text('Warum fehlen Werte?'),
-                ),
-              ],
+              _ => const [Text('Wird geprüft …')],
             },
           ],
         ),
       ),
     );
   }
-
-  /// How a value is written, null when there is none or it is shown elsewhere.
-  static String? _value(Map<HealthKind, HealthSample> values, HealthKind kind) {
-    final value = values[kind]?.value;
-    if (value == null) return null;
-    final rounded = formatNumber((value * 10).round() / 10);
-    return switch (kind) {
-      HealthKind.diastolic => null,
-      HealthKind.systolic =>
-        '${value.round()}/${values[HealthKind.diastolic]?.value.round() ?? '–'} '
-            '${kind.unit}',
-      // The difference to the usual temperature.
-      HealthKind.skinTemperature =>
-        '${value >= 0 ? '+' : ''}$rounded ${kind.unit}',
-      _ => '$rounded ${kind.unit}'.trim(),
-    };
-  }
-
-  static IconData _icon(HealthKind kind) => switch (kind) {
-    HealthKind.heartRate => Icons.favorite,
-    HealthKind.restingHeartRate => Icons.bedtime,
-    HealthKind.hrv => Icons.show_chart,
-    HealthKind.oxygen => Icons.water_drop,
-    HealthKind.respiratoryRate => Icons.air,
-    HealthKind.steps => Icons.directions_walk,
-    HealthKind.activeEnergy ||
-    HealthKind.totalEnergy => Icons.local_fire_department,
-    HealthKind.skinTemperature ||
-    HealthKind.bodyTemperature => Icons.thermostat,
-    HealthKind.vo2Max => Icons.speed,
-    HealthKind.systolic || HealthKind.diastolic => Icons.compress,
-    _ => Icons.hotel,
-  };
 }

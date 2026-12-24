@@ -7,6 +7,8 @@ import '../models.dart';
 import '../services.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'health_check_screen.dart';
+import 'sensor_sheet.dart';
 
 Future<void> openSettings(BuildContext context) =>
     Navigator.of(context)
@@ -65,6 +67,34 @@ class SettingsScreen extends StatelessWidget {
             Text(
               settings.map.description,
               style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 24),
+            const _Title('Gesundheitsdaten'),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.bluetooth),
+                    title: const Text('Pulssensor'),
+                    subtitle: StreamBuilder(
+                      stream: Services.of(context).sensor.states,
+                      builder: (context, _) => Text(
+                        Services.of(context).sensor.name ?? 'Keiner verbunden',
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showSensorSheet(context),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.fact_check_outlined),
+                    title: const Text('Werte und Zugriff'),
+                    subtitle: const Text('Was ankommt und wer es lesen darf'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openHealthCheck(context),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
             const _Title('Körperdaten'),

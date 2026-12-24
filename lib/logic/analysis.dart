@@ -1,4 +1,5 @@
 import '../models.dart';
+import 'stats.dart';
 
 /// Heart rate zones as parts of the maximum heart rate, in steps of ten
 /// percent from 50 % up. Index 0 is everything below.
@@ -180,17 +181,54 @@ class DailyValue {
   final double value;
 }
 
-/// One mean value per day, oldest first.
-List<DailyValue> dailyMeans(Iterable<HealthSample> samples) {
+/// One mean value per day, oldest first. With [nightly], a day begins at six in
+/// the evening before.
+List<DailyValue> dailyMeans(
+  Iterable<HealthSample> samples, {
+  bool nightly = false,
+}) {
   final byDay = <DateTime, List<double>>{};
   for (final s in samples) {
-    final day = DateTime(s.time.year, s.time.month, s.time.day);
+    final t = s.time;
+    final day = DateTime(
+      t.year,
+      t.month,
+      t.day + (nightly && t.hour >= 18 ? 1 : 0),
+    );
     byDay.putIfAbsent(day, () => []).add(s.value);
   }
   return [
     for (final e in byDay.entries)
       DailyValue(e.key, e.value.reduce((a, b) => a + b) / e.value.length),
   ]..sort((a, b) => a.day.compareTo(b.day));
+}
+
+/// The total of an amount on each day between [from] and [to], oldest first.
+/// Days without data are left out.
+List<DailyValue> dailyTotals(
+  List<HealthSample> samples,
+  HealthKind kind,
+  DateTime from,
+  DateTime to,
+) {
+  final result = <DailyValue>[];
+  for (
+    var day = DateTime(from.year, from.month, from.day);
+    day.isBefore(to);
+    day = DateTime(day.year, day.month, day.day + 1)
+  ) {
+    final next = DateTime(day.year, day.month, day.day + 1);
+    final total = amountWithin(
+      samples.where(
+        (s) => s.time.isBefore(next) && !(s.end ?? s.time).isBefore(day),
+      ),
+      kind,
+      day,
+      next,
+    );
+    if (total != null) result.add(DailyValue(day, total));
+  }
+  return result;
 }
 
 /// The mean of the last seven days next to the four weeks before. Null when

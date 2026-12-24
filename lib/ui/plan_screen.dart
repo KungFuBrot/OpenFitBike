@@ -514,7 +514,8 @@ class _PlanScreenState extends State<PlanScreen> {
             ),
             const SizedBox(width: 8),
             FilterChip(
-              label: Text(_sport.preferLabel),
+              tooltip: _sport.preferLabel,
+              label: Text('${_sport.waysLabel} zuerst'),
               selected: _preferPaths,
               onSelected: (value) {
                 setState(() => _preferPaths = value);

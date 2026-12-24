@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../logic/analysis.dart';
 import '../services.dart';
-import 'settings_screen.dart';
-import 'chart.dart';
 import 'format.dart';
+import 'heart_colors.dart';
 import 'motion.dart';
+import 'settings_screen.dart';
 
 /// Time in each heart rate zone.
 class ZoneBars extends StatelessWidget {
@@ -95,7 +95,7 @@ class ZoneBars extends StatelessWidget {
                               child: Container(
                                 height: 14,
                                 decoration: BoxDecoration(
-                                  color: ChartColors.heartRate(context),
+                                  color: zoneColor(zone),
                                   borderRadius: const BorderRadius.horizontal(
                                     right: Radius.circular(4),
                                   ),

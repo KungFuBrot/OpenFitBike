@@ -5,7 +5,8 @@ enum Sport {
   cycling(
     label: 'Radfahren',
     tourLabel: 'Radtour',
-    preferLabel: 'Radwege bevorzugen',
+    preferLabel: 'Radwege bevorzugen, auch mit Umweg',
+    waysLabel: 'Radwege',
     pathLabel: 'Radweg',
     minMovingSpeed: 0.8,
     minHeadingSpeed: 1.2,
@@ -15,6 +16,7 @@ enum Sport {
     label: 'Wandern',
     tourLabel: 'Wanderung',
     preferLabel: 'Wanderwege bevorzugen',
+    waysLabel: 'Wanderwege',
     pathLabel: 'Fußweg',
     minMovingSpeed: 0.3,
     minHeadingSpeed: 0.6,
@@ -25,6 +27,7 @@ enum Sport {
     required this.label,
     required this.tourLabel,
     required this.preferLabel,
+    required this.waysLabel,
     required this.pathLabel,
     required this.minMovingSpeed,
     required this.minHeadingSpeed,
@@ -35,6 +38,7 @@ enum Sport {
 
   /// The switch for routes on [pathLabel].
   final String preferLabel;
+  final String waysLabel;
   final String pathLabel;
 
   /// Metres per second. Slower counts as a rest.
@@ -103,6 +107,14 @@ enum HealthKind {
   /// single measurements.
   bool get isAmount =>
       this == steps || this == activeEnergy || this == totalEnergy;
+
+  /// Measured during sleep, so an evening belongs to the next day.
+  bool get isNightly =>
+      this == restingHeartRate ||
+      this == hrv ||
+      this == oxygen ||
+      this == respiratoryRate ||
+      this == skinTemperature;
 
   /// Sleep and its stages: stretches of time.
   bool get isSleep => name.startsWith('sleep');

@@ -4,6 +4,9 @@ import '../controllers/health_check.dart';
 import '../services.dart';
 import 'format.dart';
 
+Future<void> openHealthCheck(BuildContext context) => Navigator.of(context)
+    .push(MaterialPageRoute<void>(builder: (_) => const HealthCheckScreen()));
+
 /// Shows for each kind of health data whether it arrives, and what to do when
 /// it does not.
 class HealthCheckScreen extends StatefulWidget {
@@ -102,6 +105,8 @@ class _HealthCheckScreenState extends State<HealthCheckScreen>
                   ),
                   const SizedBox(height: 12),
                   for (final f in findings) _Finding(f),
+                  const SizedBox(height: 12),
+                  const _Privacy(),
                 ],
               ),
             ),
@@ -118,7 +123,8 @@ class _Advice extends StatelessWidget {
         'dann „Partner-Apps“.',
     'Unter „Verbindungen hinzufügen“ bei „Gesundheits-Apps '
         'synchronisieren“ auf „Einrichten“ tippen.',
-    'Alles erlauben, auch das Schreiben und den Zugriff im Hintergrund.',
+    'Das Schreiben in Health Connect erlauben. Lesen muss Google Health '
+        'dafür nichts.',
     'Danach unter „Health Connect verwalten“ rechts oben auf '
         '„Synchronisieren“ tippen und hier neu prüfen.',
   ];
@@ -166,6 +172,36 @@ class _Advice extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Who else can see the values.
+class _Privacy extends StatelessWidget {
+  const _Privacy();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Wer darf deine Werte lesen?',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Health Connect speichert sie nur auf diesem Handy und gibt sie '
+            'nur Apps, denen du es einzeln erlaubt hast. In Health Connect '
+            'zeigt „App-Berechtigungen“ alle Apps mit Zugriff. Dort kannst du '
+            'ihn jeder anderen App entziehen, dann liest nur OpenFitBike mit.\n\n'
+            'OpenFitBike liest nur und schickt keine Gesundheitsdaten ins '
+            'Internet.',
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Finding extends StatelessWidget {

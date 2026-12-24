@@ -86,6 +86,25 @@ class LiveController extends ChangeNotifier {
     return _chart;
   }
 
+  /// Heart rates of the last [time] from all sources, oldest first. The sensor's
+  /// own values are only there for the last hour.
+  Future<List<HealthSample>> heartRates(Duration time) async {
+    final now = DateTime.now();
+    var stored = _storedHistory;
+    if (time > _history && access == HealthAccess.granted) {
+      try {
+        stored = await _health.read(
+          {HealthKind.heartRate},
+          now.subtract(time),
+          now,
+        );
+      } catch (_) {
+        // The last hour is better than nothing.
+      }
+    }
+    return mergeHeartRate([...stored, ..._sensorHistory]);
+  }
+
   /// Heart rate variability of the last five minutes, null when the sensor does
   /// not send the times between heartbeats.
   double? get liveHrv {
@@ -219,9 +238,23 @@ class LiveController extends ChangeNotifier {
     ]) {
       for (final kind in kinds) {
         final from = now.subtract(Duration(days: days));
-        for (final s in await read(kind, from, newest: 1)) {
-          result[kind] = s;
-        }
+        final last = (await read(kind, from, newest: 1)).lastOrNull;
+        if (last == null) continue;
+        result[kind] = last;
+        if (!kind.isNightly) continue;
+        // A night can have many single measurements. Their mean is what the
+        // history shows, too.
+        final night = await read(
+          kind,
+          last.time.subtract(const Duration(hours: 12)),
+        );
+        if (night.length < 2) continue;
+        result[kind] = HealthSample(
+          kind: kind,
+          time: last.time,
+          value: night.fold(0.0, (sum, s) => sum + s.value) / night.length,
+          source: last.source,
+        );
       }
     }
     final midnight = DateTime(now.year, now.month, now.day);

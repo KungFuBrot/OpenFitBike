@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services.dart';
-import 'settings_screen.dart';
 import 'chart.dart';
 import 'export_sheet.dart';
 import 'format.dart';
+import 'heart_colors.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
+import 'section_card.dart';
+import 'settings_screen.dart';
 import 'stat_grid.dart';
 import 'zone_bars.dart';
 
@@ -171,6 +173,11 @@ class _TourScreenState extends State<TourScreen> {
           PopupMenuButton<VoidCallback>(
             onSelected: (action) => action(),
             itemBuilder: (_) => [
+              if (view.heart.length > 1)
+                PopupMenuItem(
+                  value: _refreshHealth,
+                  child: const Text('Gesundheitsdaten nachladen'),
+                ),
               PopupMenuItem(
                 value: () => _rename(tour),
                 child: const Text('Umbenennen'),
@@ -216,24 +223,8 @@ class _TourScreenState extends State<TourScreen> {
                     if (tour.bike case final bike?) bike.label,
                   ].join('  ·  '),
                 ),
-                const SizedBox(height: 8),
-                StatGrid(_stats(view)),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _reading ? null : _refreshHealth,
-                  icon: const Icon(Icons.sync),
-                  label: Text(
-                    _reading ? 'Wird gelesen …' : 'Gesundheitsdaten nachladen',
-                  ),
-                ),
-                if (_settings.weight == null)
-                  TextButton(
-                    onPressed: () => openSettings(context),
-                    child: const Text(
-                      'Gewicht eintragen für Kalorien und Leistung',
-                    ),
-                  ),
-                ..._charts(context, view),
+                const SizedBox(height: 12),
+                ..._sections(context, view),
               ],
             ),
           ),
@@ -242,37 +233,11 @@ class _TourScreenState extends State<TourScreen> {
     );
   }
 
-  List<Stat> _stats(TourView view) {
+  List<Widget> _sections(BuildContext context, TourView view) {
     final tour = view.tour;
     final energy = _settings.energyOf(tour);
-    return [
-      Stat(
-        'Strecke',
-        formatDistance(tour.distance),
-        amount: (tour.distance, formatDistance),
-      ),
-      Stat('Zeit', formatDuration(tour.duration)),
-      Stat('In Bewegung', formatDuration(tour.moving)),
-      Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
-      if (tour.maxSpeed case final v? when v > 0)
-        Stat('Max. Tempo', formatSpeed(v)),
-      if (view.averagePower case final p?) Stat('Ø Leistung', formatPower(p)),
-      Stat('Anstieg', '${tour.ascent.round()} m'),
-      if (view.highest case final top?) ...[
-        Stat('Abstieg', '${view.descent.round()} m'),
-        Stat('Höchster Punkt', '${top.round()} m'),
-      ],
-      if (energy != null) Stat('Energie', formatEnergy(energy)),
-      if (tour.averageHeartRate case final h?)
-        Stat('Ø Puls', '${h.round()} bpm'),
-      if (tour.maxHeartRate case final h?)
-        Stat('Max. Puls', '${h.round()} bpm'),
-      if (view.steps case final n?) Stat('Schritte', formatNumber(n)),
-      if (view.oxygen case final o?) Stat('Sauerstoff', '${formatNumber(o)} %'),
-    ];
-  }
-
-  List<Widget> _charts(BuildContext context, TourView view) {
+    final maximum = _settings.maxHeartRate;
+    final hasHeart = view.heart.length > 1;
     Widget chart(
       String title,
       List<ChartPoint> points,
@@ -280,51 +245,118 @@ class _TourScreenState extends State<TourScreen> {
       String unit, {
       String Function(double) formatX = _time,
       double maxGap = 90,
+      Color Function(double)? colorAt,
     }) => Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          LineChart(
-            label: title,
-            points: points,
-            color: color,
-            formatX: formatX,
-            maxGap: maxGap,
-            formatY: (y) => '${y.round()} $unit',
-          ),
-        ],
+      padding: const EdgeInsets.only(top: 12),
+      child: LineChart(
+        label: title,
+        points: points,
+        color: color,
+        colorAt: colorAt,
+        formatX: formatX,
+        maxGap: maxGap,
+        formatY: (y) => '${y.round()} $unit',
       ),
     );
 
     return [
-      if (view.heart.length > 1) ...[
-        chart('Puls (bpm)', view.heart, ChartColors.heartRate(context), 'bpm'),
-        Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: ZoneBars(view.tour.heartSeconds ?? const {}),
-        ),
-      ],
-      if (view.speed.length > 1)
-        chart('Tempo (km/h)', view.speed, ChartColors.speed(context), 'km/h'),
+      SectionCard(
+        title: 'Strecke und Tempo',
+        children: [
+          StatGrid([
+            Stat(
+              'Strecke',
+              formatDistance(tour.distance),
+              amount: (tour.distance, formatDistance),
+            ),
+            Stat('Zeit', formatDuration(tour.duration)),
+            Stat('In Bewegung', formatDuration(tour.moving)),
+            Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
+            if (tour.maxSpeed case final v? when v > 0)
+              Stat('Max. Tempo', formatSpeed(v)),
+            if (view.steps case final n?) Stat('Schritte', formatNumber(n)),
+          ]),
+          if (view.speed.length > 1)
+            chart('Tempo', view.speed, ChartColors.speed(context), 'km/h'),
+        ],
+      ),
+      SectionCard(
+        title: 'Puls und Energie',
+        children: [
+          StatGrid([
+            if (tour.averageHeartRate case final h?)
+              Stat('Ø Puls', '${h.round()} bpm'),
+            if (tour.maxHeartRate case final h?)
+              Stat('Max. Puls', '${h.round()} bpm'),
+            if (energy != null) Stat('Energie', formatEnergy(energy)),
+            if (view.oxygen case final o?)
+              Stat('Sauerstoff', '${formatNumber(o)} %'),
+          ]),
+          if (hasHeart) ...[
+            chart(
+              'Puls',
+              view.heart,
+              ChartColors.heartRate(context),
+              'bpm',
+              colorAt: (y) => heartColor(y, maximum),
+            ),
+            const SizedBox(height: 16),
+            ZoneBars(tour.heartSeconds ?? const {}),
+          ] else ...[
+            const Text(
+              'Noch kein Puls. Nach dem Synchronisieren des Armbands kommt er '
+              'von selbst dazu.',
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _reading ? null : _refreshHealth,
+              icon: const Icon(Icons.sync),
+              label: Text(
+                _reading ? 'Wird gelesen …' : 'Gesundheitsdaten nachladen',
+              ),
+            ),
+          ],
+          if (_settings.weight == null)
+            TextButton(
+              onPressed: () => openSettings(context),
+              child: const Text('Gewicht eintragen für Kalorien und Leistung'),
+            ),
+        ],
+      ),
       if (view.elevation.length > 1)
-        chart(
-          'Höhenprofil (m)',
-          view.elevation,
-          ChartColors.elevation(context),
-          'm',
-          formatX: formatDistance,
-          maxGap: double.infinity,
+        SectionCard(
+          title: 'Höhe',
+          children: [
+            StatGrid([
+              Stat('Anstieg', '${tour.ascent.round()} m'),
+              Stat('Abstieg', '${view.descent.round()} m'),
+              if (view.highest case final top?)
+                Stat('Höchster Punkt', '${top.round()} m'),
+            ]),
+            chart(
+              'Höhenprofil',
+              view.elevation,
+              ChartColors.elevation(context),
+              'm',
+              formatX: formatDistance,
+              maxGap: double.infinity,
+            ),
+          ],
         ),
       if (view.power.length > 1)
-        chart(
-          'Leistung, grob geschätzt (W)',
-          view.power,
-          ChartColors.power(context),
-          'W',
-          maxGap: 150,
+        SectionCard(
+          title: 'Leistung, grob geschätzt',
+          children: [
+            if (view.averagePower case final p?)
+              StatGrid([Stat('Ø Leistung', formatPower(p))]),
+            chart(
+              'Leistung',
+              view.power,
+              ChartColors.power(context),
+              'W',
+              maxGap: 150,
+            ),
+          ],
         ),
     ];
   }

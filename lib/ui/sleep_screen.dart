@@ -3,11 +3,15 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../logic/body_signals.dart';
+import '../logic/health_info.dart';
+import '../models.dart';
 import '../services.dart';
 import 'bar_chart.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'health_value_screen.dart';
 import 'motion.dart';
+import 'section_card.dart';
 
 Color stageColor(BuildContext context, SleepStage stage) {
   final dark = Theme.of(context).brightness == Brightness.dark;
@@ -103,6 +107,9 @@ class _SleepScreenState extends State<SleepScreen> {
   int _back = 0;
   static const _shown = 14;
 
+  static Duration _mean(List<Night> nights) =>
+      nights.fold(Duration.zero, (sum, n) => sum + n.asleep) ~/ nights.length;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Schlaf')),
@@ -141,6 +148,35 @@ class _SleepScreenState extends State<SleepScreen> {
               duration: motion(context, 250),
               child: _NightView(night, key: ValueKey(night.day)),
             ),
+            const SizedBox(height: 16),
+            SectionCard(
+              title: 'Schlafdauer der letzten 30 Tage',
+              children: [
+                Text('Im Schnitt ${formatSleep(_mean(all))}'),
+                const SizedBox(height: 8),
+                LineChart(
+                  label: 'Schlafdauer',
+                  color: ChartColors.speed(context),
+                  maxGap: 4 * 86400,
+                  minSpanY: 4,
+                  // Recommended for adults.
+                  band: (7, 9),
+                  points: [
+                    for (final n in all)
+                      ChartPoint(
+                        n.day.millisecondsSinceEpoch / 1000,
+                        n.asleep.inMinutes / 60,
+                      ),
+                  ],
+                  formatX: (x) => formatDay(
+                    DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
+                  ),
+                  formatY: (y) =>
+                      formatSleep(Duration(minutes: (y * 60).round())),
+                ),
+              ],
+            ),
+            InfoCard(HealthInfo.of(HealthKind.sleep)),
           ],
         );
       },

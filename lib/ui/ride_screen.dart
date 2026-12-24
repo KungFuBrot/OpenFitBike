@@ -14,6 +14,7 @@ import 'format.dart';
 import 'motion.dart';
 import 'navigation_screen.dart';
 import 'ride_map.dart';
+import 'sensor_sheet.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_screen.dart';
@@ -320,14 +321,14 @@ class _RideScreenState extends State<RideScreen> {
         : null;
   }
 
-  Widget _hint(BuildContext context) => Text(
-    _services.live.sensorName == null
-        ? 'Zeichnet Strecke und Zeit auf. Für den Puls unterwegs '
-              'verbinde unter „Live“ den Sensor. Sonst kommen die '
-              'Gesundheitsdaten nach dem Synchronisieren dazu.'
-        : 'Zeichnet Strecke, Zeit und Puls auf.',
-    textAlign: TextAlign.center,
-  );
+  /// Only while something is missing: a tour also works without a sensor.
+  Widget _hint(BuildContext context) => _services.live.sensorName == null
+      ? TextButton.icon(
+          onPressed: () => showSensorSheet(context),
+          icon: const Icon(Icons.favorite_outline, size: 18),
+          label: const Text('Puls mit aufzeichnen'),
+        )
+      : const SizedBox.shrink();
 
   Widget _stats(Tour tour) {
     final heart = liveHeartRate(_services.live);

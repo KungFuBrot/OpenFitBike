@@ -1,12 +1,12 @@
 import 'package:flutter/widgets.dart';
 
 import 'controllers/background_controller.dart';
+import 'controllers/health_history.dart';
 import 'controllers/live_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/recorder.dart';
 import 'controllers/sleep_controller.dart';
 import 'controllers/tour_library.dart';
-import 'controllers/trends_controller.dart';
 import 'controllers/user_settings.dart';
 import 'data/sqlite_store.dart';
 import 'data/tour_store.dart';
@@ -32,7 +32,7 @@ class AppServices {
   }) : routing = routing ?? RoutingService() {
     live = LiveController(health, sensor);
     library = TourLibrary(store, health);
-    trends = TrendsController(health);
+    history = HealthHistory(health);
     sleep = SleepController(health);
     recorder = Recorder(store, library, location, sensor, steps);
     navigation = NavigationController(location, this.routing);
@@ -52,7 +52,7 @@ class AppServices {
   final PhoneSystem phone;
   late final LiveController live;
   late final TourLibrary library;
-  late final TrendsController trends;
+  late final HealthHistory history;
   late final SleepController sleep;
   final settings = UserSettings();
   final styles = StyleStore();

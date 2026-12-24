@@ -61,6 +61,14 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('123'), findsOneWidget);
+    // The card opens the page of the heart rate.
+    await tester.tap(find.text('123'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('24 h'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     await tester.tap(find.text('Unterwegs'));
     await tester.pump();
@@ -87,7 +95,7 @@ void main() {
     await tester.tap(find.text('Planen'));
     await tester.pump();
     // The sport chosen for recording also counts for planning.
-    expect(find.text('Wanderwege bevorzugen'), findsOneWidget);
+    expect(find.text('Wanderwege zuerst'), findsOneWidget);
     await tester.tap(find.text('Touren'));
     await tester.pump();
     expect(find.text('Wanderung'), findsOneWidget);
@@ -201,19 +209,31 @@ void main() {
     // Only the bike tour is left.
     await tester.drag(find.byType(ListView).last, const Offset(0, 900));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byTooltip('Nur Radfahren'));
+    final cycling = find.widgetWithText(ChoiceChip, 'Radfahren');
+    await tester.ensureVisible(cycling);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Nur Radfahren'));
+    await tester.tap(cycling);
     await tester.pumpAndSettle();
     await reveal(AnalysisScreen, find.text('150 bpm'));
     await reveal(AnalysisScreen, find.text('20 min\n100 %'));
 
-    await reveal(
-      AnalysisScreen,
+    // The history of a health value is behind its tile.
+    await tester.tap(find.text('Live'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ruhepuls'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ruhepuls'));
+    await tester.pumpAndSettle();
+    expect(
       find.text(
         'Letzte 7 Tage im Schnitt 55 bpm, in den 4 Wochen davor 59 bpm',
       ),
+      findsOneWidget,
     );
+    expect(find.textContaining('Niedriger als bei dir üblich'), findsOneWidget);
+    await tester.tap(find.text('7 Tage'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Was ist üblich?'));
     expect(tester.takeException(), isNull);
     services.live.pause();
   });

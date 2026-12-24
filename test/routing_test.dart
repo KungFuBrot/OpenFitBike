@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfitbike/controllers/navigation_controller.dart';
+import 'package:openfitbike/logic/given_tour.dart';
 import 'package:openfitbike/logic/route_tracker.dart';
 import 'package:openfitbike/logic/ways.dart';
 import 'package:openfitbike/models.dart';

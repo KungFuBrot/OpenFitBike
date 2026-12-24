@@ -9,6 +9,8 @@ import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
 import '../data/tour_store.dart';
+import '../logic/geo.dart';
+import '../logic/given_tour.dart';
 import '../logic/route_tracker.dart';
 import '../logic/ways.dart';
 import '../models.dart';
@@ -78,14 +80,11 @@ class RoutingService {
     Sport sport = Sport.cycling,
     BikeKind? bike,
   }) async {
-    String point(Place p) =>
-        '${p.position.longitude.toStringAsFixed(6)},'
-        '${p.position.latitude.toStringAsFixed(6)}';
     Future<PlannedRoute> ask(Map<String, String> profile) async => parseRoute(
       await _get(
         brouterUrl.replace(
           queryParameters: {
-            'lonlats': [start, ...vias, destination].map(point).join('|'),
+            'lonlats': [start, ...vias, destination].map(_lonLat).join('|'),
             ...profile,
             'alternativeidx': '0',
             'format': 'geojson',
@@ -124,6 +123,147 @@ class RoutingService {
     }
     return _withStandardProfiles(ask);
   }
+
+  /// Looks up what the line of a tour from elsewhere does not tell: turns,
+  /// climbs, kinds of way and ground. BRouter gets places along the line and
+  /// finds the way between them. Where that is not the line itself, the line
+  /// stays as it is.
+  ///
+  /// [known] are the metres with such details. [problem] tells why there are
+  /// not more, in words for the user.
+  Future<({PlannedRoute route, double known, String? problem})> follow(
+    GivenTour tour, {
+    required String id,
+  }) async {
+    final parts = <PlannedRoute>[];
+    var known = 0.0;
+    var asked = 0;
+    String? problem;
+    // One after the other: BRouter turns down several requests at once.
+    for (final piece in tour.pieces(_pieceLength)) {
+      if (problem != null || asked >= _mostPieces || piece.length < 100) {
+        parts.add(plainRoute(piece));
+        continue;
+      }
+      asked++;
+      // The line is on the map already, so there is time for a second try.
+      for (var i = 0; i < 2; i++) {
+        try {
+          for (final (part, isKnown) in await _match(piece)) {
+            parts.add(part);
+            if (isKnown) known += part.distance;
+          }
+          problem = null;
+          break;
+        } on RoutingException catch (e) {
+          problem = e.message;
+          if (i == 0) await Future<void>.delayed(retryPause * 3);
+        }
+      }
+      if (problem != null) parts.add(plainRoute(piece));
+    }
+    return (
+      route: joinRoutes(
+        parts,
+        id: id,
+        name: tour.name,
+        destination: Place(tour.name, tour.points.last),
+      ),
+      known: known,
+      problem: problem,
+    );
+  }
+
+  static const _pieceLength = 25000.0;
+
+  /// Keeps the load on the free service low.
+  static const _mostPieces = 8;
+
+  /// Splits [piece] into stretches where BRouter goes the same way, and the
+  /// others.
+  Future<List<(PlannedRoute, bool)>> _match(GivenTour piece) async {
+    final stops = _stops(piece.points, piece.loose ? 0 : 250);
+    final places = [for (final i in stops) Place('', piece.points[i])];
+    final route = parseRoute(
+      await _get(
+        brouterUrl.replace(
+          queryParameters: {
+            'lonlats': places.map(_lonLat).join('|'),
+            ...switch (piece.sport) {
+              Sport.cycling => {'profile': 'trekking'},
+              // The tour is chosen already, so hard paths are no obstacle.
+              Sport.hiking => {
+                'profile': 'hiking-mountain',
+                'profile:SAC_scale_limit': '6',
+              },
+            },
+            'alternativeidx': '0',
+            'format': 'geojson',
+            'timode': '2',
+          },
+        ),
+      ),
+      start: Place('Beginn der Tour', piece.points.first),
+      destination: Place(piece.name, piece.points.last),
+      preferPaths: true,
+      sport: piece.sport,
+    );
+    if (piece.loose) return [(route, true)];
+
+    final found = [
+      0,
+      for (final v in locateVias(
+        route.points,
+        places.sublist(1, places.length - 1),
+      ))
+        v.pointIndex,
+      route.points.length - 1,
+    ];
+    final same = [
+      for (var i = 0; i < stops.length - 1; i++)
+        found[i] < found[i + 1] &&
+            _sameWay(
+              piece.points.sublist(stops[i], stops[i + 1] + 1),
+              route.points.sublist(found[i], found[i + 1] + 1),
+            ),
+    ];
+    final result = <(PlannedRoute, bool)>[];
+    var from = 0;
+    for (var i = 1; i <= same.length; i++) {
+      if (i < same.length && same[i] == same[from]) continue;
+      result.add(
+        same[from]
+            ? (sliceRoute(route, found[from], found[i]), true)
+            : (plainRoute(piece.part(stops[from], stops[i])), false),
+      );
+      from = i;
+    }
+    return result;
+  }
+
+  /// Indexes of [points] about [step] metres apart, with both ends.
+  static List<int> _stops(List<LatLng> points, double step) {
+    final result = [0];
+    var metres = 0.0;
+    for (var i = 1; i < points.length - 1; i++) {
+      metres += distanceBetween(points[i - 1], points[i]);
+      if (metres < step) continue;
+      result.add(i);
+      metres = 0;
+    }
+    return result..add(points.length - 1);
+  }
+
+  static bool _sameWay(List<LatLng> a, List<LatLng> b) {
+    final (lengthA, lengthB) = (lengthOf(a), lengthOf(b));
+    return (lengthA - lengthB).abs() <= lengthA * 0.25 + 50 &&
+        staysNear(a, b) &&
+        staysNear(b, a);
+  }
+
+  static String _lonLat(Place p) =>
+      '${p.position.longitude.toStringAsFixed(6)},'
+      '${p.position.latitude.toStringAsFixed(6)}';
 
   /// Extra cost of a kilometre on each kind of ground, as a multiple of the
   /// same way on asphalt.
@@ -369,7 +509,19 @@ PlannedRoute parseRoute(
     bike: bike,
     vias: locateVias(points, vias),
     sections: _sections(messages, points, sport),
+    grade: sport == Sport.hiking ? _grade(messages) : 0,
   );
+}
+
+/// The hardest piece of the way on the SAC scale, 0 when nothing is known.
+int _grade(List messages) {
+  if (messages.isEmpty) return 0;
+  final tags = (messages.first as List).indexOf('WayTags');
+  if (tags < 0) return 0;
+  return messages
+      .skip(1)
+      .map((row) => sacGrade('${(row as List)[tags]}'))
+      .fold(0, max);
 }
 
 List<WaySection> _sections(List messages, List<LatLng> points, Sport sport) {
@@ -412,19 +564,4 @@ double _share(List messages, bool Function(String wayTags) test) {
     if (test('${row[tags]}')) matching += metres;
   }
   return total == 0 ? 0 : matching / total;
-}
-
-/// Walking time after the German standard DIN 33466: 4 km/h on the flat, 300 m
-/// up or 500 m down per hour. The smaller of both times counts half. Without
-/// breaks. Distances in metres.
-Duration hikingTime({
-  required double distance,
-  required double up,
-  required double down,
-}) {
-  final flat = distance / 4000;
-  final climb = max(up, 0) / 300 + max(down, 0) / 500;
-  return Duration(
-    seconds: ((max(flat, climb) + min(flat, climb) / 2) * 3600).round(),
-  );
 }

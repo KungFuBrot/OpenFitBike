@@ -20,6 +20,12 @@ final brouterUrl = Uri.parse('https://brouter.de/brouter');
 final brouterProfileUrl = Uri.parse('https://brouter.de/brouter/profile');
 final photonUrl = Uri.parse('https://photon.komoot.io/api/');
 
+/// The second one is asked when the first is busy.
+final overpassUrls = [
+  Uri.parse('https://overpass-api.de/api/interpreter'),
+  Uri.parse('https://overpass.private.coffee/api/interpreter'),
+];
+
 const networkTimeout = Duration(seconds: 25);
 
 /// Runs the app with simulated sensors: `--dart-define=DEMO=true`.

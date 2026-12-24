@@ -299,7 +299,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
       ),
       _ when _navigation.rerouting => (
         Icons.sync,
-        'Neue Route wird berechnet',
+        _navigation.route?.given ?? false
+            ? 'Weg zur Tour wird berechnet'
+            : 'Neue Route wird berechnet',
         '',
       ),
       _ when off => (

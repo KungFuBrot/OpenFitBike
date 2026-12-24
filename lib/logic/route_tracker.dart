@@ -2,6 +2,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../models.dart';
 import 'geo.dart';
+import 'given_tour.dart';
 
 class RouteProgress {
   const RouteProgress({
@@ -49,6 +50,10 @@ class RouteTracker {
   int _offCount = 0;
   int _viasReached = 0;
 
+  /// Whether the user has been on the route.
+  bool touched = false;
+  late final bool _isLoop = route.given && closesLoop(route.points);
+
   static const _offRoute = 40.0;
   static const _offFixes = 3;
   static const _arrival = 25.0;
@@ -79,13 +84,19 @@ class RouteTracker {
       _along + _lookAhead,
       last: _along,
     );
-    if (best.distance > tolerance) {
-      final anywhere = _nearest(position, 0, length);
+    // A tour from elsewhere is there to be followed from its beginning. Near
+    // a loop, its last metres would count as the end of the tour.
+    if (best.distance > tolerance && (touched || !_isLoop)) {
+      final to = route.given && viasAhead.isNotEmpty
+          ? _cumulative[viasAhead.first.pointIndex]
+          : length;
+      final anywhere = _nearest(position, 0, to);
       if (anywhere.distance <= tolerance) best = anywhere;
     }
     final off = best.distance > tolerance;
     _offCount = off ? _offCount + 1 : 0;
     if (!off) {
+      touched = true;
       _segment = best.segment;
       _along = best.along;
     }
@@ -128,6 +139,25 @@ class RouteTracker {
       via: via,
       distanceToVia: via == null ? null : _cumulative[via.pointIndex] - _along,
     );
+  }
+
+  /// The point where the user comes back to the route after leaving it: the
+  /// nearest one ahead, but not far ahead.
+  int pointAhead(LatLng position) {
+    final direct = _nearest(position, _along, length).distance;
+    final to = _along + 3000 + 2 * direct;
+    var best = route.points.length - 1;
+    var smallest = double.infinity;
+    for (var i = 0; i < route.points.length; i++) {
+      if (_cumulative[i] < _along) continue;
+      if (_cumulative[i] > to) break;
+      final distance = distanceBetween(position, route.points[i]);
+      if (distance < smallest) {
+        smallest = distance;
+        best = i;
+      }
+    }
+    return best;
   }
 
   LatLng _at(int segment, double along) {

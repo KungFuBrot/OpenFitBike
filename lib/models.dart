@@ -407,6 +407,8 @@ class PlannedRoute {
     this.bike,
     this.vias = const [],
     this.sections = const [],
+    this.given = false,
+    this.grade = 0,
   });
 
   final String id;
@@ -440,10 +442,18 @@ class PlannedRoute {
   /// Kinds of way and ground. Empty on routes saved before version 1.5.
   final List<WaySection> sections;
 
+  /// A tour from elsewhere. Its line stays, also when the user leaves it.
+  final bool given;
+
+  /// The hardest part of a hike on the SAC scale, 1 to 6. 0 is unknown.
+  final int grade;
+
   bool get isRoundTrip => start.position == destination.position;
 
   /// What a tour along this route is called.
-  String get tourName => isRoundTrip
+  String get tourName => given
+      ? name
+      : isRoundTrip
       ? 'Rundtour über ${vias.map((v) => v.place.name).join(', ')}'
       : '${sport.tourLabel} nach ${destination.name}';
 
@@ -483,6 +493,8 @@ class PlannedRoute {
       for (final s in sections)
         [s.from, s.to, s.way.name, s.ground.name, s.metres],
     ],
+    if (given) 'given': true,
+    if (grade > 0) 'grade': grade,
   };
 
   static PlannedRoute fromJson(Map<String, dynamic> json) => PlannedRoute(
@@ -526,6 +538,8 @@ class PlannedRoute {
           metres: s[4] as int,
         ),
     ],
+    given: json['given'] as bool? ?? false,
+    grade: json['grade'] as int? ?? 0,
   );
 
   static Map<String, Object?> _placeToJson(Place p) => {

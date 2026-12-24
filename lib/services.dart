@@ -18,6 +18,7 @@ import 'services/phone_system.dart';
 import 'services/routing.dart';
 import 'services/step_source.dart';
 import 'services/style_store.dart';
+import 'services/tour_finder.dart';
 
 /// Everything the screens work with.
 class AppServices {
@@ -29,7 +30,9 @@ class AppServices {
     StepSource steps = const NoSteps(),
     this.phone = const NoSystem(),
     RoutingService? routing,
-  }) : routing = routing ?? RoutingService() {
+    TourFinder? finder,
+  }) : routing = routing ?? RoutingService(),
+       finder = finder ?? TourFinder() {
     live = LiveController(health, sensor);
     library = TourLibrary(store, health);
     history = HealthHistory(health);
@@ -49,6 +52,7 @@ class AppServices {
   final HeartRateSensor sensor;
   final LocationSource location;
   final RoutingService routing;
+  final TourFinder finder;
   final PhoneSystem phone;
   late final LiveController live;
   late final TourLibrary library;

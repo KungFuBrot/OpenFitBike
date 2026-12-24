@@ -113,9 +113,14 @@ List<LatLng> outline(List<LatLng> points, {int limit = 60}) {
 }
 
 /// Leaves out points that lie at most [tolerance] metres beside the line
-/// between their neighbours (Douglas-Peucker).
-List<LatLng> simplify(List<LatLng> points, double tolerance) {
-  if (points.length < 3) return points;
+/// between their neighbours.
+List<LatLng> simplify(List<LatLng> points, double tolerance) => [
+  for (final i in simplifiedIndexes(points, tolerance)) points[i],
+];
+
+/// Indexes of the points that [simplify] keeps (Douglas-Peucker).
+List<int> simplifiedIndexes(List<LatLng> points, double tolerance) {
+  if (points.length < 3) return [for (var i = 0; i < points.length; i++) i];
   final keep = List.filled(points.length, false);
   keep[0] = keep[points.length - 1] = true;
   final open = [(0, points.length - 1)];
@@ -138,6 +143,6 @@ List<LatLng> simplify(List<LatLng> points, double tolerance) {
   }
   return [
     for (var i = 0; i < points.length; i++)
-      if (keep[i]) points[i],
+      if (keep[i]) i,
   ];
 }

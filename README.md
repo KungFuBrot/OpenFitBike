@@ -11,6 +11,7 @@ Android app for cycling and hiking, built with Flutter. It shows live health dat
 - **Record:** bike tours and hikes with GPS track and health data between start and stop, on a hike with live steps. Each bike tour remembers its bike.
 - **Tours:** map, average and top speed, elevation profile, heart rate zones, calories and a rough estimate of the power on the pedals. Export and import as GPX or as a file with all data.
 - **Plan and navigate:** route from start to destination with places in between, or as a round trip. Prefers cycle paths even when the way gets longer, and ground that suits your bike. Colours on the route show the kind of way or the ground. With turn-by-turn guidance.
+- **Ready-made tours:** follow a GPX file, or a signposted cycle route or hiking trail nearby. The app leads you to its beginning and back to its line when you leave it.
 - **Analysis:** kilometres today, this week, month, year and altogether, distance, time and ascent per week, month or year, and heart rate zones.
 - **Body data:** weight log, height, age and bike. Optional, for the estimates. They stay on the phone.
 - **Map:** sharp vector map with highlighted cycle paths or trails, tilted while navigating. The classic OpenStreetMap map is a choice in the settings.
@@ -61,4 +62,4 @@ Try it in a browser with simulated sensors:
 flutter run -d chrome --dart-define=DEMO=true
 ```
 
-How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de) and [Photon](https://photon.komoot.io).
+How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de), [Photon](https://photon.komoot.io) and [Overpass](https://overpass-api.de).

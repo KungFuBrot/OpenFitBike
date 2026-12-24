@@ -1,0 +1,174 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openfitbike/app.dart';
+import 'package:openfitbike/controllers/user_settings.dart';
+import 'package:openfitbike/data/memory_store.dart';
+import 'package:openfitbike/logic/given_tour.dart';
+import 'package:openfitbike/models.dart';
+import 'package:openfitbike/services.dart';
+import 'package:openfitbike/services/routing.dart';
+import 'package:openfitbike/services/tour_finder.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'given_tour_test.dart' show alongPlaces;
+import 'helpers.dart';
+
+void main() {
+  testWidgets('finds a signposted way, shows it and guides along it', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final cache = Directory.systemTemp.createTempSync('openfitbike');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => cache.path,
+    );
+    // A small phone.
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final list = File('test/fixtures/overpass_list.json').readAsStringSync();
+    final way = File('test/fixtures/overpass_way.json').readAsStringSync();
+    final line = stitch(
+      parseLines(jsonDecode(way)['elements'][0]['members'] as List),
+      name: '',
+      sport: Sport.hiking,
+    )!.points;
+    final queries = <String>[];
+    var busy = true;
+    final here = TrackPoint(time: DateTime.now(), lat: 47.505, lon: 11.08);
+    final services = AppServices(
+      store: MemoryStore(),
+      health: FakeHealth(),
+      sensor: FakeSensor(),
+      location: FakeLocation()
+        ..known = here
+        ..now = Future.value(here),
+      routing: RoutingService(
+        retryPause: Duration.zero,
+        loadProfile: () async => throw StateError('none'),
+        client: MockClient(
+          (r) async => r.url.host.contains('brouter') && !busy
+              ? alongPlaces(
+                  r.url,
+                  tags: 'highway=path sac_scale=alpine_hiking',
+                  line: line,
+                )
+              : http.Response('busy', 400),
+        ),
+      ),
+      finder: TourFinder(
+        retryPause: Duration.zero,
+        client: MockClient((r) async {
+          final query = r.bodyFields['data']!;
+          queries.add(query);
+          return http.Response.bytes(
+            utf8.encode(query.contains('out geom') ? way : list),
+            200,
+          );
+        }),
+      ),
+    );
+    // There is no map engine in tests.
+    services.settings.map = MapKind.classic;
+    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pump();
+    await tester.tap(find.text('Planen'));
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Fertige Tour suchen'));
+    expect(find.text('GPX-Datei öffnen'), findsOneWidget);
+    expect(find.text('Ausgeschilderte Radwege'), findsOneWidget);
+    expect(queries.single, contains('bicycle|mtb'));
+
+    await tester.tap(find.byTooltip('Wandern').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Ausgeschilderte Wanderwege'), findsOneWidget);
+    expect(queries.last, contains('around:5000,47.51,11.08'));
+    expect(tester.takeException(), isNull);
+
+    // Short ways only.
+    final long = find.text('Panoramaweg Grainau', skipOffstage: false);
+    await tap(find.text('8–20 km'));
+    expect(long, findsOneWidget);
+    await tap(find.text('bis 8 km'));
+    expect(long, findsNothing);
+
+    final entry = find.text('Kramerplateauweg');
+    await tester.scrollUntilVisible(
+      entry,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    // Back on the planning page, for now with nothing but the line.
+    expect(entry, findsOneWidget);
+    expect(find.text('6,6 km'), findsOneWidget);
+    expect(services.settings.sport, Sport.hiking);
+    expect(find.textContaining('nur die Linie bekannt'), findsOneWidget);
+    expect(find.textContaining('Schwierigkeit ist unbekannt'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    busy = false;
+    await tap(find.text('Nochmal'));
+    expect(find.textContaining('nur die Linie bekannt'), findsNothing);
+    expect(find.textContaining('Schwierigkeit T4'), findsOneWidget);
+
+    await tap(find.text('Andere Richtung'));
+    expect(find.text('Navigation starten'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tap(find.text('Speichern'));
+    final saved = services.library.routes.single;
+    expect(saved.given, isTrue);
+    expect(saved.name, 'Kramerplateauweg');
+
+    // Closed, the page is back at start and destination.
+    await tap(find.byTooltip('Tour schließen'));
+    expect(find.text('Ziel wählen'), findsOneWidget);
+    expect(find.text('Fertige Tour suchen'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Gespeicherte Routen'));
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('Andere Richtung'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('Navigation starten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Navigation starten'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(services.navigation.route!.given, isTrue);
+    expect(services.recorder.active, isTrue);
+    expect(tester.takeException(), isNull);
+    unawaited(services.navigation.stop());
+    unawaited(services.recorder.stop());
+    await tester.pump(const Duration(seconds: 1));
+    services.live.pause();
+    await tester.pumpWidget(const SizedBox());
+  });
+}

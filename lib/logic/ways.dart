@@ -90,6 +90,25 @@ bool isRoadWithoutSidewalk(String wayTags) {
   return tags.any(_mainRoads.contains) && !tags.any(beside.contains);
 }
 
+/// How hard a path is on the scale of the Swiss Alpine Club, 1 to 6. 0 when
+/// OpenStreetMap does not tell.
+int sacGrade(String wayTags) {
+  const grades = [
+    'hiking',
+    'mountain_hiking',
+    'demanding_mountain_hiking',
+    'alpine_hiking',
+    'demanding_alpine_hiking',
+    'difficult_alpine_hiking',
+  ];
+  for (final tag in wayTags.split(' ')) {
+    if (tag.startsWith('sac_scale=')) {
+      return grades.indexOf(tag.substring('sac_scale='.length)) + 1;
+    }
+  }
+  return 0;
+}
+
 WayKind wayKind(String wayTags, Sport sport) => switch (sport) {
   Sport.hiking when isFootpath(wayTags) => WayKind.own,
   Sport.hiking when isRoadWithoutSidewalk(wayTags) => WayKind.busy,

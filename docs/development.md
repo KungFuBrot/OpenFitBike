@@ -72,7 +72,13 @@ Across Berlin the share falls because painted lanes give way to paths of their o
 
 **Places in between.** BRouter gets all points in one request. The app then finds where the route passes each place, so the navigation knows which ones are still ahead. After leaving the route, only those stay in the new one. A new place goes where it costs the smallest detour, and can be dragged elsewhere.
 
-**Public services.** Map tiles, search and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
+**Ready-made tours.** A GPX file or a signposted way from OpenStreetMap keeps its line (`GivenTour`), while a planned route may change on the way. The list and the lines come from the public Overpass server. Its [rules](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) are fine with few users, but an app for the general public needs a server of its own. The public one often turns down a request and takes the next one, so the app asks up to six times with growing pauses, as the server advises, and a second server in between. The position is rounded to about a kilometre. Waymarked Trails has cleaner data, but its operator says that the API [was never meant to be public](https://github.com/waymarkedtrails/waymarked-trails-site/issues/496). Komoot gives its API only to partners.
+
+**Line first, details later.** `stitch` makes one line of the parts of a way, leaves out variants, bridges holes up to 500 m and refuses nets of ways. For turns, climbs and ground the app gives BRouter a place every 250 m and takes each stretch of the answer only if it stays within 35 m of the line. Measured on 2026-12-24: two cycle routes near Garmisch (17 and 25 km) fit everywhere, a trail in the Harz in 31 of 32 stretches, a winding park trail in Berlin in 41 of 47. BRouter turns down parallel requests, so 25 km are asked for at a time and at most 200 km. Everything else keeps the bare line, with turns from its bends. For hikes the page warns from T3 on the SAC scale.
+
+**Leaving a ready-made tour.** The navigation guides to the nearest place ahead and then along the old line (`_backToTour`). Before the tour it leads to its beginning. Near a loop, its last metres do not count until the user has been on it.
+
+**Public services.** Map tiles, search, tours and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
 
 ## Speed
 

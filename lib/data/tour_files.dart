@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:latlong2/latlong.dart';
 import 'package:xml/xml.dart';
 
+import '../logic/geo.dart';
+import '../logic/given_tour.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import 'tour_store.dart';
@@ -191,12 +194,7 @@ abstract final class TourFiles {
   /// Reads a file in either format. Throws a [FormatException] with a message
   /// for the user when it is not usable.
   static List<TourData> decode(Uint8List bytes, {String fileName = ''}) {
-    final String text;
-    try {
-      text = utf8.decode(bytes).replaceFirst('\uFEFF', '').trimLeft();
-    } on FormatException {
-      throw const FormatException('Die Datei ist keine Textdatei.');
-    }
+    final text = _text(bytes);
     final tours = text.startsWith('<')
         ? _fromGpx(text, fileName)
         : text.startsWith('{')
@@ -208,6 +206,14 @@ abstract final class TourFiles {
       throw const FormatException('Die Datei enthält keine Tour.');
     }
     return tours;
+  }
+
+  static String _text(Uint8List bytes) {
+    try {
+      return utf8.decode(bytes).replaceFirst('\uFEFF', '').trimLeft();
+    } on FormatException {
+      throw const FormatException('Die Datei ist keine Textdatei.');
+    }
   }
 
   static List<TourData> _fromJson(String text) {
@@ -273,25 +279,100 @@ abstract final class TourFiles {
     }
   }
 
-  static List<TourData> _fromGpx(String text, String fileName) {
+  static XmlDocument _gpxDocument(String text) {
     final XmlDocument doc;
     try {
       doc = XmlDocument.parse(text);
     } on XmlException {
       throw const FormatException('Die GPX-Datei ist beschädigt.');
     }
-    // Other apps use different prefixes, so only the local names are compared.
-    Iterable<XmlElement> all(XmlNode node, String name) =>
-        node.descendantElements.where((e) => e.name.local == name);
-    String? child(XmlElement e, String name) => e.childElements
-        .where((c) => c.name.local == name)
-        .firstOrNull
-        ?.innerText
-        .trim();
-
     if (doc.rootElement.name.local != 'gpx') {
       throw const FormatException('Das ist keine GPX-Datei.');
     }
+    return doc;
+  }
+
+  // Other apps use different prefixes, so only the local names are compared.
+  static Iterable<XmlElement> _all(XmlNode node, String name) =>
+      node.descendantElements.where((e) => e.name.local == name);
+
+  static String? _child(XmlElement e, String name) => e.childElements
+      .where((c) => c.name.local == name)
+      .firstOrNull
+      ?.innerText
+      .trim();
+
+  static String _nameFrom(String fileName) =>
+      fileName.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '');
+
+  /// Reads the way of a GPX file, to follow it. Times are not needed. Throws a
+  /// [FormatException] with a message for the user when it is not usable.
+  static GivenTour readRoute(
+    Uint8List bytes, {
+    String fileName = '',
+    Sport sport = Sport.cycling,
+  }) {
+    final text = _text(bytes);
+    if (!text.startsWith('<')) {
+      throw const FormatException('Das ist keine GPX-Datei.');
+    }
+    final doc = _gpxDocument(text);
+    // A track is the exact way, a route often only its corners.
+    var kind = 'trk';
+    var lines = _all(doc, kind).toList();
+    if (lines.every((l) => _all(l, 'trkpt').length < 2)) {
+      kind = 'rte';
+      lines = _all(doc, kind).toList();
+    }
+    final points = <LatLng>[];
+    final elevations = <double?>[];
+    for (final p in lines.expand((l) => _all(l, '${kind}pt'))) {
+      final lat = double.tryParse(p.getAttribute('lat') ?? '');
+      final lon = double.tryParse(p.getAttribute('lon') ?? '');
+      if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180) {
+        continue;
+      }
+      final point = LatLng(lat, lon);
+      if (points.lastOrNull == point) continue;
+      points.add(point);
+      elevations.add(double.tryParse(_child(p, 'ele') ?? ''));
+    }
+    final length = lengthOf(points);
+    if (length < 50) {
+      throw const FormatException('Die Datei enthält keinen Weg.');
+    }
+    final hints = [
+      for (final l in lines) _child(l, 'type')?.toLowerCase() ?? '',
+    ].join(' ');
+    final name =
+        _child(lines.first, 'name') ??
+        _all(
+          doc,
+          'metadata',
+        ).map((m) => _child(m, 'name')).nonNulls.firstOrNull ??
+        '';
+    // Recorded tracks have a point for every second, which only costs time.
+    final keep = simplifiedIndexes(points, 2);
+    return GivenTour(
+      name: name.isNotEmpty
+          ? name
+          : fileName.isNotEmpty
+          ? _nameFrom(fileName)
+          : 'Tour aus GPX-Datei',
+      sport: RegExp('hik|walk|foot').hasMatch(hints)
+          ? Sport.hiking
+          : RegExp('cycl|bik|ride').hasMatch(hints)
+          ? Sport.cycling
+          : sport,
+      points: [for (final i in keep) points[i]],
+      elevations: [for (final i in keep) elevations[i]],
+      loose: length / (points.length - 1) > 400,
+    );
+  }
+
+  static List<TourData> _fromGpx(String text, String fileName) {
+    final (all, child) = (_all, _child);
+    final doc = _gpxDocument(text);
     final result = <TourData>[];
     var untimed = false;
     for (final trk in all(doc, 'trk')) {
@@ -334,7 +415,7 @@ abstract final class TourFiles {
         name: name.isNotEmpty
             ? name
             : fileName.isNotEmpty
-            ? fileName.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '')
+            ? _nameFrom(fileName)
             : 'Importierte Tour',
         sport: type.contains('hik') || type.contains('walk')
             ? Sport.hiking
@@ -347,7 +428,7 @@ abstract final class TourFiles {
     if (result.isEmpty && untimed) {
       throw const FormatException(
         'Die GPX-Datei enthält keine Zeitstempel. '
-        'Es können nur gefahrene Touren importiert werden.',
+        'Öffne sie unter „Planen“ als fertige Tour.',
       );
     }
     return result;

@@ -4,6 +4,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/user_settings.dart';
+import '../logic/geo.dart';
+import '../logic/given_tour.dart';
 import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
@@ -16,6 +18,7 @@ import 'ride_map.dart';
 import 'ride_screen.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
+import 'tour_finder_screen.dart';
 import 'way_bar.dart';
 
 /// Plans a bike route from start to destination.
@@ -55,6 +58,19 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   bool _loading = false;
   String? _problem;
 
+  /// A tour from elsewhere, which takes the place of start and destination.
+  GivenTour? _given;
+  bool _backwards = false;
+
+  /// Begins the given tour where it comes closest to the user.
+  bool _enterNearby = false;
+
+  /// What is known about the given tour besides its line.
+  ({double known, String? problem})? _details;
+
+  /// Whether the user moved the map since the given tour was shown on it.
+  bool _moved = false;
+
   /// Counts requests, so that an old answer never replaces a newer one.
   int _request = 0;
 
@@ -77,6 +93,10 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       _sport = sport;
       _bike = bike;
     });
+    if (_given case final given?) {
+      if (given.sport != sport) _follow(given.withSport(sport));
+      return;
+    }
     // A saved route that was just opened already has this sport.
     if (_route?.sport != sport || otherBike) _calculate();
   }
@@ -246,7 +266,64 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     _calculate();
   }
 
+  Future<void> _findTour() async {
+    final tour = await Navigator.of(context).push(
+      MaterialPageRoute<GivenTour>(
+        builder: (_) => TourFinderScreen(around: _start),
+      ),
+    );
+    if (tour == null || !mounted) return;
+    _backwards = false;
+    // A loop can begin anywhere. A long way is hardly ever done as a whole.
+    final here = this.here;
+    _enterNearby =
+        here != null &&
+        (tour.isLoop
+            ? tour.distanceFrom(here) < 2000
+            : tour.length > (tour.sport == Sport.hiking ? 30000 : 100000));
+    // First, or the change of the sport would look up the tour before.
+    _given = tour;
+    _services.settings.chooseSport(tour.sport);
+    await _follow(tour);
+  }
+
+  /// Shows a tour from elsewhere at once and looks up its details after that.
+  Future<void> _follow(GivenTour given) async {
+    final request = ++_request;
+    var tour = _backwards ? given.reversed : given;
+    if (here case final here? when _enterNearby) tour = tour.enteredAt(here);
+    final plain = plainRoute(tour);
+    setState(() {
+      _given = given;
+      _sport = given.sport;
+      _details = null;
+      _problem = null;
+      _loading = true;
+      _moved = false;
+      _setRoute(plain);
+    });
+    _show(plain);
+    final (:route, :known, :problem) = await _services.routing.follow(
+      tour,
+      id: plain.id,
+    );
+    if (!mounted || request != _request) return;
+    setState(() {
+      _loading = false;
+      _details = (known: known, problem: problem);
+      if (known > 0) _setRoute(route);
+    });
+    // The details need room, so the map is smaller now.
+    if (!_moved) _show(_route!);
+  }
+
+  void _closeGiven() {
+    setState(() => _given = null);
+    _calculate();
+  }
+
   void _placeChanged(Place? place) {
+    _given = null;
     _calculate();
     // Without a route the map shows the new place.
     if (_missing != null && place != null) {
@@ -331,7 +408,22 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     );
     if (route == null || !mounted) return;
     _request++;
+    if (route.given) {
+      setState(() {
+        _given = GivenTour.of(route);
+        _sport = route.sport;
+        _backwards = _enterNearby = false;
+        _details = null;
+        _setRoute(route);
+        _loading = false;
+        _problem = null;
+      });
+      _services.settings.chooseSport(route.sport);
+      _show(route);
+      return;
+    }
     setState(() {
+      _given = null;
       _start = route.start;
       _roundTrip = route.isRoundTrip;
       _destination = route.isRoundTrip ? null : route.destination;
@@ -360,6 +452,11 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             onChanged: _services.settings.chooseSport,
           ),
           IconButton(
+            tooltip: 'Fertige Touren',
+            onPressed: _findTour,
+            icon: const Icon(Icons.travel_explore),
+          ),
+          IconButton(
             tooltip: 'Gespeicherte Routen',
             onPressed: _openSaved,
             icon: const Icon(Icons.bookmarks_outlined),
@@ -378,8 +475,13 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             routeParts: route == null ? const [] : _parts,
             drawLines: true,
             start: route?.points.first ?? _start?.position,
-            destination: _destination?.position,
-            vias: [for (final v in _vias) v.position],
+            destination: _given == null
+                ? _destination?.position
+                : route?.points.last,
+            vias: [
+              if (_given == null)
+                for (final v in _vias) v.position,
+            ],
             position: here,
             onLongPress: _pickOnMap,
             onReady: () {
@@ -389,7 +491,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                 _map.move(here, _openZoom);
               }
             },
-            onMoved: () => _looking = true,
+            onMoved: () => _looking = _moved = true,
           );
           final below = [
             if (_loading) const LinearProgressIndicator(),
@@ -397,16 +499,26 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
               padding: const EdgeInsets.all(16),
               child: route != null
                   ? _summary(context, route)
-                  : Text(
-                      _problem ??
-                          _missing ??
-                          (_loading ? 'Route wird berechnet …' : ''),
-                      textAlign: TextAlign.center,
-                      style: _problem == null
-                          ? null
-                          : TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
+                  : Column(
+                      children: [
+                        Text(
+                          _problem ??
+                              _missing ??
+                              (_loading ? 'Route wird berechnet …' : ''),
+                          textAlign: TextAlign.center,
+                          style: _problem == null
+                              ? null
+                              : TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                        ),
+                        if (_problem == null && _missing != null)
+                          TextButton.icon(
+                            onPressed: _findTour,
+                            icon: const Icon(Icons.travel_explore),
+                            label: const Text('Fertige Tour suchen'),
+                          ),
+                      ],
                     ),
             ),
           ];
@@ -435,7 +547,116 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     );
   }
 
-  Widget _form(BuildContext context) => Column(
+  Widget _form(BuildContext context) => switch (_given) {
+    final given? => _givenForm(context, given),
+    null => _stopsForm(context),
+  };
+
+  Widget _givenForm(BuildContext context, GivenTour given) {
+    final start = _route?.points.first;
+    final away = switch (here) {
+      final here? when start != null => distanceBetween(here, start),
+      _ => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          leading: Icon(given.isLoop ? Icons.loop : Icons.route),
+          title: Text(given.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            away == null || away < 100
+                ? 'Fertige Tour'
+                : 'Beginnt ${formatDistance(away)} entfernt. '
+                      'Die Navigation führt dich hin.',
+          ),
+          trailing: IconButton(
+            tooltip: 'Tour schließen',
+            onPressed: _closeGiven,
+            icon: const Icon(Icons.close),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            spacing: 8,
+            children: [
+              FilterChip(
+                tooltip: 'Beginnt dort, wo die Tour dir am nächsten kommt',
+                label: const Text('Einstieg in der Nähe'),
+                selected: _enterNearby,
+                onSelected: here == null
+                    ? null
+                    : (value) {
+                        _enterNearby = value;
+                        _follow(given);
+                      },
+              ),
+              FilterChip(
+                label: const Text('Andere Richtung'),
+                selected: _backwards,
+                onSelected: (value) {
+                  _backwards = value;
+                  _follow(given);
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// What the user should know about a given tour before the start.
+  Widget _givenNotes(BuildContext context, GivenTour given) {
+    final route = _route!;
+    final details = _details;
+    final theme = Theme.of(context);
+    final unknown = details == null ? 0.0 : route.distance - details.known;
+    final notes = [
+      if (_loading) 'Abbiegehinweise und Untergrund werden geladen …',
+      if (route.grade == 3)
+        'Mit Stellen der Schwierigkeit T3: anspruchsvolles Bergwandern, '
+            'Trittsicherheit nötig.',
+      if (route.grade > 3)
+        'Mit Stellen der Schwierigkeit T${route.grade}: Alpinwandern, nur mit '
+            'Erfahrung im Hochgebirge.',
+      if (given.gaps.isNotEmpty)
+        'Der Weg hat kurze Lücken in der Karte. Dort ist die Linie gerade.',
+      if (given.missing > 1000)
+        '${formatDistance(given.missing)} des Wegs hängen nicht mit dem Rest '
+            'zusammen und fehlen hier.',
+      if (unknown > 500)
+        '${details!.known == 0 ? 'Es ist nur die Linie bekannt' : 'Für ${formatDistance(unknown)} ist nur die Linie bekannt'}: '
+            'Hinweise kommen ${details.known == 0 ? '' : 'dort '}aus den Kurven'
+            '${given.sport == Sport.hiking ? ', und die Schwierigkeit ist unbekannt' : ''}.'
+            '${details.problem == null ? '' : ' ${details.problem}'}',
+    ];
+    if (notes.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              notes.join(' '),
+              maxLines: 5,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          if (details?.problem != null)
+            TextButton(
+              onPressed: () => _follow(given),
+              child: const Text('Nochmal'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stopsForm(BuildContext context) => Column(
     children: [
       Row(
         children: [
@@ -544,9 +765,15 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       StatGrid([
         Stat('Strecke', formatDistance(route.distance)),
         Stat('Dauer', formatRoughDuration(route.duration)),
-        Stat('Anstieg', '${route.ascent.round()} m'),
+        Stat(
+          'Anstieg',
+          // The bare line of a tour does not tell.
+          route.given && route.ascent == 0 && route.sections.isEmpty
+              ? '–'
+              : '${route.ascent.round()} m',
+        ),
         // Routes saved by older versions know only these shares.
-        if (route.sections.isEmpty) ...[
+        if (route.sections.isEmpty && !route.given) ...[
           Stat(route.sport.pathLabel, '${(route.pathShare * 100).round()} %'),
           Stat('Hauptstraße', '${(route.busyShare * 100).round()} %'),
         ],
@@ -559,6 +786,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           _parts = routeParts(route, colors);
         }),
       ),
+      if (_given case final given?) _givenNotes(context, given),
       CheckboxListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -588,7 +816,8 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
               );
               return OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: saved
+                // The details of a given tour belong to it.
+                onPressed: saved || _loading
                     ? null
                     : () => _services.library.saveRoute(route),
                 child: Text(saved ? 'Gespeichert' : 'Speichern'),
@@ -681,8 +910,11 @@ class _SavedRoutes extends StatelessWidget {
                 leading: Icon(sportIcon(route.sport)),
                 title: Text(route.name),
                 subtitle: Text(
-                  '${formatDistance(route.distance)}, '
-                  '${(route.pathShare * 100).round()} % ${route.sport.pathLabel}',
+                  route.given && route.sections.isEmpty
+                      ? formatDistance(route.distance)
+                      : '${formatDistance(route.distance)}, '
+                            '${(route.pathShare * 100).round()} % '
+                            '${route.sport.pathLabel}',
                 ),
                 onTap: () => Navigator.pop(context, route),
                 trailing: IconButton(

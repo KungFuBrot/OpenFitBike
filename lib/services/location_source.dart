@@ -18,8 +18,12 @@ abstract class LocationSource {
   /// somebody listens.
   Stream<TrackPoint> get positions;
 
-  /// One position for the map, null when it is not available.
+  /// One position for the map, null when it is not available. Can take several
+  /// seconds.
   Future<TrackPoint?> current();
+
+  /// The position the phone still knows, at once. May be old or missing.
+  Future<TrackPoint?> last();
 }
 
 class GpsLocationSource implements LocationSource {
@@ -91,11 +95,7 @@ class GpsLocationSource implements LocationSource {
   @override
   Future<TrackPoint?> current() async {
     try {
-      final permission = await Geolocator.checkPermission();
-      if (permission != LocationPermission.always &&
-          permission != LocationPermission.whileInUse) {
-        return null;
-      }
+      if (!await _allowed()) return null;
       final p = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           timeLimit: Duration(seconds: 15),
@@ -103,10 +103,26 @@ class GpsLocationSource implements LocationSource {
       );
       return _point(p);
     } catch (_) {
-      final last = await Geolocator.getLastKnownPosition();
-      return last == null ? null : _point(last);
+      return last();
     }
   }
+
+  @override
+  Future<TrackPoint?> last() async {
+    try {
+      if (!await _allowed()) return null;
+      final p = await Geolocator.getLastKnownPosition();
+      return p == null ? null : _point(p);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> _allowed() async =>
+      switch (await Geolocator.checkPermission()) {
+        LocationPermission.always || LocationPermission.whileInUse => true,
+        _ => false,
+      };
 
   static TrackPoint _point(Position p) => TrackPoint(
     time: p.timestamp.toLocal(),

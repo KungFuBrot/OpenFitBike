@@ -6,11 +6,11 @@ import 'config.dart';
 import 'controllers/user_settings.dart';
 import 'services.dart';
 import 'ui/analysis_screen.dart';
-import 'ui/fading_tabs.dart';
 import 'ui/live_screen.dart';
 import 'ui/plan_screen.dart';
 import 'ui/ride_screen.dart';
 import 'ui/screen_on.dart';
+import 'ui/swipe_tabs.dart';
 import 'ui/tours_screen.dart';
 
 class OpenFitBikeApp extends StatelessWidget {
@@ -154,8 +154,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: FadingTabs(
+    // Only pages on top of this one have text fields. Their keyboard must not
+    // squeeze the maps down here.
+    resizeToAvoidBottomInset: false,
+    body: SwipeTabs(
       index: _tab,
+      onChanged: (i) => setState(() => _tab = i),
       children: const [
         LiveScreen(),
         RideScreen(),

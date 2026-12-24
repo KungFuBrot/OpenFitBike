@@ -279,6 +279,8 @@ class DemoLocation implements LocationSource {
   Future<void> requestNotifications() async {}
   @override
   Future<TrackPoint?> current() async => _point(_travelled);
+  @override
+  Future<TrackPoint?> last() async => _point(_travelled);
 
   @override
   late final Stream<TrackPoint> positions = _positions();

@@ -20,6 +20,9 @@ abstract class MapDriver {
   double get zoom;
   void move(LatLng position, double zoom);
 
+  /// Like [move], but softly when the place is near.
+  void glide(LatLng position, double zoom);
+
   /// Moves softly, with [bearing] at the top.
   void follow(LatLng position, double zoom, double bearing);
   void fit(List<LatLng> points, EdgeInsets padding);
@@ -45,6 +48,8 @@ class RideMapController {
   }
 
   void move(LatLng position, double zoom) => _driver?.move(position, zoom);
+
+  void glide(LatLng position, double zoom) => _driver?.glide(position, zoom);
 
   void follow(LatLng position, double zoom, double bearing) =>
       _driver?.follow(position, zoom, bearing);
@@ -80,6 +85,8 @@ class RideMap extends StatelessWidget {
   const RideMap({
     super.key,
     this.controller,
+    this.ready = true,
+    this.openZoom = 16,
     this.sport = Sport.cycling,
     this.route = const [],
     this.routeParts = const [],
@@ -99,6 +106,12 @@ class RideMap extends StatelessWidget {
   });
 
   final RideMapController? controller;
+
+  /// False while it is still open where the map has to start.
+  final bool ready;
+
+  /// Zoom level at first, when the map opens at a single place.
+  final double openZoom;
 
   /// Decides which ways are highlighted.
   final Sport sport;
@@ -135,6 +148,9 @@ class RideMap extends StatelessWidget {
   /// changes every second.
   final bool drawLines;
 
+  /// Where the map opens, null for the whole country.
+  LatLng? get openAt => guide?.position ?? fit.firstOrNull ?? position;
+
   static const germany = LatLng(51.2, 10.4);
 
   /// Zoom level for navigation.
@@ -142,6 +158,7 @@ class RideMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!ready) return const MapCover(text: 'Suche deinen Standort …');
     final settings = Services.of(context).settings;
     return ListenableBuilder(
       listenable: settings,
@@ -149,6 +166,38 @@ class RideMap extends StatelessWidget {
         MapKind.vector => VectorMap(this),
         MapKind.classic => ClassicMap(this),
       },
+    );
+  }
+}
+
+/// A quiet surface in place of a map that is not ready to be seen.
+class MapCover extends StatelessWidget {
+  const MapCover({super.key, this.text});
+
+  /// Shown when it takes longer.
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.surfaceContainer,
+      child: SizedBox.expand(
+        child: text == null
+            ? null
+            : TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 1000),
+                curve: const Interval(0.6, 1),
+                builder: (_, v, child) => Opacity(opacity: v, child: child),
+                child: Center(
+                  child: Text(
+                    text!,
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }

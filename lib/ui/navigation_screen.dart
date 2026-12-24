@@ -44,20 +44,23 @@ class _NavigationScreenState extends State<NavigationScreen> {
   late final _navigation = _services.navigation;
   final _map = RideMapController();
   bool _follow = true;
-  double _heading = 0;
+  late final SteadyHeading _heading;
 
   /// Stays the same while following. Reading it from the map would catch
   /// values in the middle of a movement.
   double _zoom = RideMap.guideZoom;
 
-  /// Where the map is centred.
-  LatLng? _center;
+  /// Where the map shows the user, before the first position the start of the
+  /// route. The first rough positions do not move it.
+  LatLng? _shown;
   Place? _announced;
 
   @override
   void initState() {
     super.initState();
-    _heading = startBearing(_navigation.route?.points ?? const []);
+    final way = _navigation.route?.points ?? const <LatLng>[];
+    _heading = SteadyHeading(startBearing(way));
+    _shown = _position ?? way.firstOrNull;
     _turn();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _navigation.addListener(_onProgress),
@@ -83,7 +86,13 @@ class _NavigationScreenState extends State<NavigationScreen> {
       showProblem(context, 'Zwischenziel erreicht: ${reached.name}');
     }
     _turn();
-    if (_follow) _followPosition();
+    final position = _position;
+    if (position == null ||
+        !isMovement(_shown, position, _navigation.position?.accuracy)) {
+      return;
+    }
+    _shown = position;
+    if (_follow) _center();
   }
 
   /// Takes over the direction of the ride. At a standstill GPS knows none.
@@ -91,17 +100,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final p = _navigation.position;
     final fastEnough =
         (p?.speed ?? 0) >= (_navigation.route?.sport.minHeadingSpeed ?? 0);
-    if (fastEnough && p?.heading != null) _heading = p!.heading!;
+    final exact = (p?.accuracy ?? 0) <= roughAccuracy;
+    if (fastEnough && exact && p?.heading != null) _heading.add(p!.heading!);
   }
 
-  void _followPosition() {
-    final position = _position;
-    if (position == null ||
-        !isMovement(_center, position, _navigation.position?.accuracy)) {
-      return;
-    }
-    _center = position;
-    _map.follow(position, _zoom, _heading);
+  void _center() {
+    if (_shown case final shown?) _map.follow(shown, _zoom, _heading.degrees);
   }
 
   (PlannedRoute, List<RoutePart>)? _parts;
@@ -132,8 +136,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
         body: Column(
           children: [
             _banner(context),
-            if (progress?.via case final via?)
-              _viaStrip(context, via.place, progress!.distanceToVia!),
+            // Already there before the first position, so that the map keeps
+            // its size.
+            if ((progress == null ? route?.vias.firstOrNull : progress.via)
+                case final via?)
+              _viaStrip(context, via.place, progress?.distanceToVia),
             Expanded(
               child: Stack(
                 children: [
@@ -145,14 +152,14 @@ class _NavigationScreenState extends State<NavigationScreen> {
                       routeParts: _partsOf(route),
                       destination: route.destination.position,
                       vias: [for (final v in route.vias) v.place.position],
-                      position: _position,
-                      heading: _heading,
+                      position: _navigation.position == null ? null : _shown,
+                      heading: _heading.degrees,
                       guide: (
-                        position: _position ?? route.points.first,
-                        bearing: _heading,
+                        position: _shown ?? route.points.first,
+                        bearing: _heading.degrees,
                       ),
                       onReady: () {
-                        if (_follow) _followPosition();
+                        if (_follow) _center();
                       },
                       onMoved: () {
                         if (_follow) setState(() => _follow = false);
@@ -167,8 +174,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         onPressed: () {
                           setState(() => _follow = true);
                           _zoom = _map.zoomFrom(15, RideMap.guideZoom);
-                          _center = null;
-                          _followPosition();
+                          _center();
                         },
                         icon: const Icon(Icons.navigation),
                         label: const Text('Zentrieren'),
@@ -249,20 +255,23 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
-  Widget _viaStrip(BuildContext context, Place place, double distance) =>
+  Widget _viaStrip(BuildContext context, Place place, double? distance) =>
       Padding(
         padding: const EdgeInsets.only(left: 16, right: 4),
         child: Row(
           children: [
             Expanded(
               child: Text(
-                'Zwischenziel in ${formatDistance(distance)}: ${place.name}',
+                distance == null
+                    ? 'Zwischenziel: ${place.name}'
+                    : 'Zwischenziel in ${formatDistance(distance)}: '
+                          '${place.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             TextButton(
-              onPressed: _navigation.rerouting
+              onPressed: _navigation.rerouting || distance == null
                   ? null
                   : () async {
                       final problem = await _navigation.skipVia();
@@ -334,23 +343,33 @@ class _NavigationScreenState extends State<NavigationScreen> {
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: ink,
-                      ),
-                    ),
-                    if (subtitle.isNotEmpty)
+                child: ConstrainedBox(
+                  // Room for two lines below the title. A banner that grows
+                  // and shrinks would change the size of the map.
+                  constraints: BoxConstraints(
+                    minHeight: MediaQuery.textScalerOf(context).scale(84),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        subtitle,
-                        style: theme.textTheme.titleMedium?.copyWith(
+                        title,
+                        style: theme.textTheme.headlineMedium?.copyWith(
                           color: ink,
                         ),
                       ),
-                  ],
+                      if (subtitle.isNotEmpty)
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: ink,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],

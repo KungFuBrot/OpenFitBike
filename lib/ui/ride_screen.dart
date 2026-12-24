@@ -13,6 +13,7 @@ import 'battery_hint.dart';
 import 'format.dart';
 import 'motion.dart';
 import 'navigation_screen.dart';
+import 'opens_here.dart';
 import 'ride_map.dart';
 import 'sensor_sheet.dart';
 import 'sport_picker.dart';
@@ -103,13 +104,13 @@ class RideScreen extends StatefulWidget {
   State<RideScreen> createState() => _RideScreenState();
 }
 
-class _RideScreenState extends State<RideScreen> {
+class _RideScreenState extends State<RideScreen> with OpensHere {
   late final _services = Services.of(context);
   late final _recorder = _services.recorder;
   final _map = RideMapController();
   bool _follow = true;
   bool _wasActive = false;
-  LatLng? _here;
+  bool _visible = true;
   Timer? _timer;
   final _clock = ValueNotifier(0);
 
@@ -131,6 +132,19 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_visible) {
+      // The map rested, so it catches up.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _center(_map.move);
+      });
+    }
+    _visible = visible;
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _clock.dispose();
@@ -144,22 +158,25 @@ class _RideScreenState extends State<RideScreen> {
       if (_wasActive) _follow = true;
     }
     final point = _recorder.lastPoint;
-    if (point == null || !isMovement(_here, point.position, point.accuracy)) {
+    final before = here;
+    if (point == null || !isMovement(before, point.position, point.accuracy)) {
       return;
     }
-    _here = point.position;
-    if (_follow) _moveTo(point.position);
+    here = point.position;
+    // Nobody sees a hidden map, and moving it costs battery.
+    if (!_visible) return;
+    final corrected =
+        before != null && distanceBetween(before, point.position) > 25;
+    _center(corrected ? _map.glide : _map.move);
   }
 
-  void _moveTo(LatLng position) {
-    _map.move(position, _map.zoomFrom(13, 16));
+  /// Shows the user in the middle, unless they look around on the map.
+  void _center(void Function(LatLng, double) move) {
+    if (here case final here? when _follow) move(here, _map.zoomFrom(13, 16));
   }
 
   Future<void> _locate() async {
-    final here = (await _services.location.current())?.position;
-    if (here == null || !mounted) return;
-    setState(() => _here = here);
-    _moveTo(here);
+    if (await locate()) _center(_map.glide);
   }
 
   Future<void> _start() async {
@@ -172,6 +189,7 @@ class _RideScreenState extends State<RideScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    resizeToAvoidBottomInset: false,
     appBar: AppBar(title: const Text('Unterwegs')),
     body: Column(
       children: [
@@ -198,14 +216,13 @@ class _RideScreenState extends State<RideScreen> {
     children: [
       RideMap(
         controller: _map,
+        ready: mapReady(context),
         sport: _recorder.tour?.sport ?? _services.settings.sport,
         track: _recorder.line,
         trackEnd: _recorder.lineEnd,
         route: _services.navigation.route?.points ?? const [],
-        position: _here,
-        onReady: () {
-          if (_here case final here?) _moveTo(here);
-        },
+        position: here,
+        onReady: () => _center(_map.move),
         onMoved: () => _follow = false,
       ),
       if (_gpsProblem case final problem?)
@@ -225,7 +242,8 @@ class _RideScreenState extends State<RideScreen> {
           tooltip: 'Zu meiner Position',
           onPressed: () {
             _follow = true;
-            _here == null || !_recorder.active ? _locate() : _moveTo(_here!);
+            _center(_map.glide);
+            if (!_recorder.active) _locate();
           },
           child: const Icon(Icons.my_location),
         ),
@@ -240,36 +258,33 @@ class _RideScreenState extends State<RideScreen> {
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          AnimatedSize(
+          // Its size must not glide: the map above would change its own with
+          // every frame, and wobble.
+          AnimatedSwitcher(
             duration: motion(context, 250),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: AnimatedSwitcher(
-              duration: motion(context, 250),
-              child: tour != null
-                  ? KeyedSubtree(
-                      key: const ValueKey('running'),
-                      child: _stats(tour),
-                    )
-                  : Column(
-                      key: const ValueKey('idle'),
-                      children: [
-                        SportPicker(
-                          sport: _services.settings.sport,
-                          onChanged: _services.settings.chooseSport,
-                        ),
-                        if (_services.settings.sport == Sport.cycling)
-                          BikePicker(
-                            bike: _services.settings.bike,
-                            onChanged: _services.settings.chooseBike,
-                          )
-                        else
-                          const SizedBox(height: 12),
-                        _hint(context),
-                        const BatteryHint(),
-                      ],
-                    ),
-            ),
+            child: tour != null
+                ? KeyedSubtree(
+                    key: const ValueKey('running'),
+                    child: _stats(tour),
+                  )
+                : Column(
+                    key: const ValueKey('idle'),
+                    children: [
+                      SportPicker(
+                        sport: _services.settings.sport,
+                        onChanged: _services.settings.chooseSport,
+                      ),
+                      if (_services.settings.sport == Sport.cycling)
+                        BikePicker(
+                          bike: _services.settings.bike,
+                          onChanged: _services.settings.chooseBike,
+                        )
+                      else
+                        const SizedBox(height: 12),
+                      _hint(context),
+                      const BatteryHint(),
+                    ],
+                  ),
           ),
           const SizedBox(height: 12),
           Row(

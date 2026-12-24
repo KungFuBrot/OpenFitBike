@@ -42,6 +42,9 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
   void move(LatLng position, double zoom) => _controller.move(position, zoom);
 
   @override
+  void glide(LatLng position, double zoom) => move(position, zoom);
+
+  @override
   void follow(LatLng position, double zoom, double bearing) =>
       _controller.moveAndRotate(position, zoom, -bearing);
 
@@ -86,6 +89,8 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       :position,
       :fit,
       :guide,
+      :openAt,
+      :openZoom,
       :onLongPress,
       :drawLines,
     ) = widget.map;
@@ -101,12 +106,11 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
-        initialCenter:
-            guide?.position ?? (fit.length == 1 ? fit.first : RideMap.germany),
+        initialCenter: openAt ?? RideMap.germany,
         initialZoom: guide != null
             ? RideMap.guideZoom
-            : fit.length == 1
-            ? 15
+            : openAt != null
+            ? openZoom
             : 6,
         initialRotation: -(guide?.bearing ?? 0),
         initialCameraFit: guide == null && fit.length > 1

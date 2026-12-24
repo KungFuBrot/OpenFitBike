@@ -11,6 +11,7 @@ import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/ui/analysis_screen.dart';
+import 'package:openfitbike/ui/classic_map.dart';
 import 'package:openfitbike/ui/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,8 +71,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.tap(find.text('Unterwegs'));
+    // A swipe opens the next page, but a finger on the map moves the map.
+    await tester.fling(
+      find.text('Zugriff erlauben'),
+      const Offset(-250, 0),
+      900,
+    );
     await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Wandern').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(ClassicMap), const Offset(-250, 0));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Wandern').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Wandern'));
     await tester.pump();
     await tester.tap(find.text('Start'));
@@ -94,9 +107,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Planen'));
     await tester.pump();
+    await tester.pump();
     // The sport chosen for recording also counts for planning.
     expect(find.text('Wanderwege zuerst'), findsOneWidget);
     await tester.tap(find.text('Touren'));
+    await tester.pump();
     await tester.pump();
     expect(find.text('Wanderung'), findsOneWidget);
     expect(tester.takeException(), isNull);

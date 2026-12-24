@@ -45,7 +45,11 @@ class FakeLocation implements LocationSource {
   @override
   Future<void> requestNotifications() async {}
   @override
-  Future<TrackPoint?> current() async => null;
+  Future<TrackPoint?> current() async => now;
+  Future<TrackPoint?>? now;
+  @override
+  Future<TrackPoint?> last() async => known;
+  TrackPoint? known;
 }
 
 class FakeSensor implements HeartRateSensor {

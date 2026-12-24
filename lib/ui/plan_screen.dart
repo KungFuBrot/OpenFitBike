@@ -10,6 +10,7 @@ import '../services.dart';
 import '../services/routing.dart';
 import 'format.dart';
 import 'navigation_screen.dart';
+import 'opens_here.dart';
 import 'place_search.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
@@ -25,13 +26,14 @@ class PlanScreen extends StatefulWidget {
   State<PlanScreen> createState() => _PlanScreenState();
 }
 
-class _PlanScreenState extends State<PlanScreen> {
+class _PlanScreenState extends State<PlanScreen> with OpensHere {
   late final _services = Services.of(context);
   final _map = RideMapController();
 
   /// Keeps the map when the layout changes.
   final _mapKey = GlobalKey();
   static const _minHeight = 640.0;
+  static const _openZoom = 14.0;
 
   /// Null stands for the current position.
   Place? _start;
@@ -40,7 +42,9 @@ class _PlanScreenState extends State<PlanScreen> {
 
   /// Rides back to the start. [_destination] is not used then.
   bool _roundTrip = false;
-  LatLng? _here;
+
+  /// The map shows what the user looks for, so it stays there.
+  bool _looking = false;
   bool _preferPaths = true;
   late Sport _sport = _services.settings.sport;
   late BikeKind _bike = _services.settings.bike;
@@ -60,10 +64,7 @@ class _PlanScreenState extends State<PlanScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _services.settings.addListener(_onSport);
       if (_sport == Sport.cycling) unawaited(_services.routing.prepare());
-      final here = (await _services.location.current())?.position;
-      if (here == null || !mounted) return;
-      setState(() => _here = here);
-      if (_route == null) _map.move(here, 14);
+      if (await locate() && !_looking) _map.glide(here!, _openZoom);
     });
   }
 
@@ -148,11 +149,12 @@ class _PlanScreenState extends State<PlanScreen> {
     if (point == null) {
       throw const RoutingException('Der Standort ist gerade nicht verfügbar.');
     }
-    _here = point.position;
+    here = point.position;
     return Place('Mein Standort', point.position);
   }
 
   void _show(PlannedRoute route) {
+    _looking = true;
     // The summary below makes the map smaller, so wait for the new size.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -168,7 +170,7 @@ class _PlanScreenState extends State<PlanScreen> {
     MaterialPageRoute<PickedPlace>(
       builder: (_) => PlaceSearch(
         title: title,
-        near: _here,
+        near: here,
         extraIcon: extraIcon,
         extraLabel: extraLabel,
       ),
@@ -216,7 +218,7 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   void _addVia(Place place) {
-    final start = _start?.position ?? _here;
+    final start = _start?.position ?? here;
     final end = _roundTrip ? start : _destination?.position;
     final index = start == null || end == null
         ? _vias.length
@@ -248,7 +250,8 @@ class _PlanScreenState extends State<PlanScreen> {
     _calculate();
     // Without a route the map shows the new place.
     if (_missing != null && place != null) {
-      _map.move(place.position, 14);
+      _looking = true;
+      _map.move(place.position, _openZoom);
     }
   }
 
@@ -346,6 +349,8 @@ class _PlanScreenState extends State<PlanScreen> {
   Widget build(BuildContext context) {
     final route = _route;
     return Scaffold(
+      // The keyboard of the search is still closing when this page is back.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Text('Planen'),
         actions: [
@@ -366,6 +371,8 @@ class _PlanScreenState extends State<PlanScreen> {
           final map = RideMap(
             key: _mapKey,
             controller: _map,
+            ready: mapReady(context),
+            openZoom: _openZoom,
             sport: _sport,
             route: route?.points ?? const [],
             routeParts: route == null ? const [] : _parts,
@@ -373,15 +380,16 @@ class _PlanScreenState extends State<PlanScreen> {
             start: route?.points.first ?? _start?.position,
             destination: _destination?.position,
             vias: [for (final v in _vias) v.position],
-            position: _here,
+            position: here,
             onLongPress: _pickOnMap,
             onReady: () {
               if (_route case final route?) {
                 _show(route);
-              } else if (_here case final here?) {
-                _map.move(here, 14);
+              } else if (here case final here? when !_looking) {
+                _map.move(here, _openZoom);
               }
             },
+            onMoved: () => _looking = true,
           );
           final below = [
             if (_loading) const LinearProgressIndicator(),

@@ -56,6 +56,10 @@ Across Berlin the share falls because painted lanes give way to paths of their o
 
 **Two maps.** `RideMap` shows the vector map (`VectorMap`, MapLibre with OpenFreeMap) or the classic one (`ClassicMap`, flutter_map with pictures from OpenStreetMap). The classic one is the way out if a phone has trouble with the new one, and it is what the widget tests use, because they have no map engine. `map_style.dart` prepares the downloaded style: German names, highlighted ways, brighter night colours and the app's own layers. Styles are stored for a week, so the way also shows without internet.
 
+**Maps open calmly.** A map used to open on the whole country, jump when GPS answered, and could shake while the panel below changed its size. Now it waits for a position (`OpensHere`): the one the phone knows, if younger than ten minutes, otherwise up to four seconds for GPS. `VectorMap` stays covered until its first picture is complete. In the first seconds phones report rough positions from the mobile network. Those move neither the map nor its direction (`isMovement`), and a big turn counts only when the next position confirms it (`SteadyHeading`). Nothing around a map changes its size gradually, because Android has to rebuild the map's surface for every step.
+
+**Swiping between the tabs.** On a map a finger moves the map, so there the swipe works above and below it. A chart keeps the finger too, to read its values. A map is created only when its tab stands still (`TabAtRest`), because that blocks the display for a moment.
+
 **Java 21.** maplibre_gl asks for it but uses nothing newer than Java 17. `android/build.gradle.kts` compiles it for 17. Try to remove that part after an update of the package.
 
 **Sleep.** The band recognises sleep and its stages, and Google Health passes them on. The app's index from 0 to 100 has up to 50 points for the duration (none for 4 h, full for 7.5 h), 25 for deep and REM sleep (15 to 40 % of the sleep) and 25 for calm (70 to 92 % of the time in bed asleep). These limits are a rule of thumb. The page shows the points of each part.
@@ -81,7 +85,7 @@ Measured with `flutter test benchmark/screens_benchmark.dart` and a tour of four
 
 What keeps it fast:
 
-- Tabs open on first use, and hidden tabs rest (`FadingTabs`, `VisibleBuilder`). Before, all five pages were built again every second.
+- Tabs open on first use, and hidden tabs rest (`SwipeTabs`, `VisibleBuilder`). Before, all five pages were built again every second.
 - The way on the map is simplified to 2 m, and its layer is only rebuilt when points change.
 - `TourView` prepares the page of a tour once, for long tours in another isolate.
 - Nothing animates all the time during a tour, because that would cost battery. Only the heart on the live page keeps beating, and only while it is visible.

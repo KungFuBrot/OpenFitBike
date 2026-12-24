@@ -207,6 +207,23 @@ void main() {
       expect(isMovement(here, metresNorth(40), 80), isFalse);
       expect(isMovement(here, metresNorth(120), 80), isTrue);
       expect(isMovement(here, metresNorth(3), 5), isTrue);
+      // A position from the mobile network is off by more than it admits.
+      expect(isMovement(here, metresNorth(1600), 800), isFalse);
+      expect(isMovement(here, metresNorth(30000), 800), isTrue);
+    });
+
+    test('and turns only when the direction is certain', () {
+      final heading = SteadyHeading(350);
+      double after(double reading) => (heading..add(reading)).degrees;
+      expect(after(20), 20);
+      // A single reading to the side changes nothing.
+      expect(after(110), 20);
+      expect(after(15), 15);
+      expect(after(100), 15);
+      expect(after(200), 15);
+      // A real turn takes one more second.
+      expect(after(280), 15);
+      expect(after(285), 285);
     });
 
     test('and opens in the direction of the route', () {

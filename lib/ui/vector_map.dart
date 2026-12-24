@@ -10,6 +10,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' as gl;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../logic/geo.dart';
 import '../logic/map_style.dart';
 import '../models.dart';
 import '../services.dart';
@@ -35,6 +36,11 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   bool _filled = false;
   final _images = <String>{};
   Timer? _drawing;
+
+  /// The map has drawn its first picture. Until then it is covered: it moves
+  /// to its place, takes its size and loads its data piece by piece.
+  bool _calm = false;
+  Timer? _impatient;
 
   /// MapLibre counts zoom levels from tiles of twice the size.
   static const _zoomOffset = 1.0;
@@ -63,6 +69,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   void dispose() {
     _drawing?.cancel();
     _refit?.cancel();
+    _impatient?.cancel();
     widget.map.controller?.detach(this);
     super.dispose();
   }
@@ -98,11 +105,28 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
 
   void _onCreated(gl.MapLibreMapController controller) {
     _controller = controller;
+    // With slow internet a map in pieces is better than none.
+    _impatient = Timer(const Duration(milliseconds: 2500), _uncover);
     widget.map.controller?.attach(this);
     if (widget.map.guide == null && widget.map.fit.length > 1) {
       fit(widget.map.fit, const EdgeInsets.all(40));
     }
     widget.map.onReady?.call();
+  }
+
+  void _onIdle() {
+    // The empty map before its style, or an overview that is still to come.
+    if (_filled && !(_refit?.isActive ?? false)) _uncover();
+  }
+
+  void _uncover() {
+    if (_calm || !mounted) return;
+    _impatient?.cancel();
+    setState(() => _calm = true);
+    final map = widget.map;
+    if (!map.drawLines) return;
+    _setLine(MapSource.route, map.route, parts: map.routeParts, animated: true);
+    _setLine(MapSource.track, map.track, animated: true);
   }
 
   /// Everything the app draws itself goes into the fresh style.
@@ -201,6 +225,8 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     required bool animated,
     List<RoutePart> parts = const [],
   }) {
+    // Nobody would see it grow under the cover. It follows after that.
+    if (animated && !_calm) return;
     List<(double, double)> pairs(Iterable<LatLng> points) => [
       for (final p in points) (p.latitude, p.longitude),
     ];
@@ -397,6 +423,30 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   );
 
   @override
+  void glide(LatLng position, double zoom) {
+    final camera = _controller?.cameraPosition;
+    // Further away, the land would only rush past.
+    final near =
+        camera != null &&
+        (camera.zoom + _zoomOffset - zoom).abs() < 4 &&
+        distanceBetween(
+              LatLng(camera.target.latitude, camera.target.longitude),
+              position,
+            ) <
+            3000;
+    if (!near) return move(position, zoom);
+    _refit?.cancel();
+    unawaited(
+      _guard(
+        () async => _controller?.easeCamera(
+          gl.CameraUpdate.newLatLngZoom(_gl(position), zoom - _zoomOffset),
+          duration: motion(context, 500),
+        ),
+      ),
+    );
+  }
+
+  @override
   void follow(LatLng position, double zoom, double bearing) {
     // An overview that is still to come would throw the camera back.
     _refit?.cancel();
@@ -469,52 +519,61 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   Widget build(BuildContext context) {
     final map = widget.map;
     final style = _style;
-    final first = map.fit.firstOrNull ?? map.position;
+    final first = map.openAt;
     return Stack(
       children: [
-        if (style == null)
-          ColoredBox(
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            child: const SizedBox.expand(),
-          )
-        else
-          Listener(
-            // A finger that moves on the map: the user looks around.
-            onPointerMove: (e) {
-              if (e.delta.distance > 1) map.onMoved?.call();
-            },
-            child: gl.MapLibreMap(
-              styleString: style,
-              initialCameraPosition: switch (map.guide) {
-                final guide? => _guided(
-                  guide.position,
-                  RideMap.guideZoom,
-                  guide.bearing,
-                ),
-                null => gl.CameraPosition(
-                  target: _gl(first ?? RideMap.germany),
-                  zoom: (first == null ? 6 : 16) - _zoomOffset,
-                ),
+        // In a browser the map does not claim its drags. Without this, they
+        // would swipe to the next tab.
+        if (style != null)
+          GestureDetector(
+            onHorizontalDragUpdate: kIsWeb ? (_) {} : null,
+            child: Listener(
+              // A finger that moves on the map: the user looks around.
+              onPointerMove: (e) {
+                if (e.delta.distance > 1) map.onMoved?.call();
               },
-              onMapCreated: _onCreated,
-              onStyleLoadedCallback: _onStyle,
-              trackCameraPosition: true,
-              tiltGesturesEnabled: false,
-              compassEnabled: false,
-              attributionEnabled: false,
-              minMaxZoomPreference: const gl.MinMaxZoomPreference(3, 19),
-              // The app draws with its own layers, not with annotations.
-              annotationOrder: const [],
-              gestureRecognizers: {
-                Factory<OneSequenceGestureRecognizer>(
-                  EagerGestureRecognizer.new,
-                ),
-              },
-              onMapLongClick: map.onLongPress == null
-                  ? null
-                  : (_, p) => map.onLongPress!(LatLng(p.latitude, p.longitude)),
+              child: gl.MapLibreMap(
+                styleString: style,
+                initialCameraPosition: switch (map.guide) {
+                  final guide? => _guided(
+                    guide.position,
+                    RideMap.guideZoom,
+                    guide.bearing,
+                  ),
+                  null => gl.CameraPosition(
+                    target: _gl(first ?? RideMap.germany),
+                    zoom: (first == null ? 6 : map.openZoom) - _zoomOffset,
+                  ),
+                },
+                onMapCreated: _onCreated,
+                onStyleLoadedCallback: _onStyle,
+                onMapIdle: _onIdle,
+                trackCameraPosition: true,
+                tiltGesturesEnabled: false,
+                compassEnabled: false,
+                attributionEnabled: false,
+                minMaxZoomPreference: const gl.MinMaxZoomPreference(3, 19),
+                // The app draws with its own layers, not with annotations.
+                annotationOrder: const [],
+                gestureRecognizers: {
+                  Factory<OneSequenceGestureRecognizer>(
+                    EagerGestureRecognizer.new,
+                  ),
+                },
+                onMapLongClick: map.onLongPress == null
+                    ? null
+                    : (_, p) =>
+                          map.onLongPress!(LatLng(p.latitude, p.longitude)),
+              ),
             ),
           ),
+        IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: _calm ? 0 : 1,
+            duration: motion(context, 250),
+            child: const MapCover(),
+          ),
+        ),
         const Positioned(
           right: 0,
           bottom: 0,

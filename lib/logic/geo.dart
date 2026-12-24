@@ -39,12 +39,44 @@ double startBearing(List<LatLng> way) {
   return bearingBetween(way.first, ahead);
 }
 
+/// A position less exact than this, in metres, does not come from GPS but from
+/// the mobile network or from earlier. Phones report such ones first.
+const roughAccuracy = 100.0;
+
 /// Whether [now] is a movement away from [shown], and not just GPS that is
-/// still finding its place. In its first seconds it jumps by dozens of metres.
-bool isMovement(LatLng? shown, LatLng now, double? accuracy) =>
-    shown == null ||
-    (accuracy ?? 0) <= 20 ||
-    distanceBetween(shown, now) > accuracy!;
+/// still finding its place. In its first seconds it jumps by dozens of metres,
+/// and a rough position can be wrong by more than it admits.
+bool isMovement(LatLng? shown, LatLng now, double? accuracy) {
+  final error = accuracy ?? 0;
+  if (shown == null || error <= 20) return true;
+  return distanceBetween(shown, now) >
+      (error > roughAccuracy ? 3 * error : error);
+}
+
+/// The direction at the top of the map. Single readings of GPS can point
+/// anywhere, above all at the start. So a big turn has to be confirmed by the
+/// next reading, or the map would spin there and back.
+class SteadyHeading {
+  SteadyHeading(this.degrees);
+  double degrees;
+  double? _doubtful;
+
+  static const _bigTurn = 45;
+
+  void add(double reading) {
+    final doubtful = _doubtful;
+    if (_between(degrees, reading) < _bigTurn ||
+        doubtful != null && _between(doubtful, reading) < _bigTurn) {
+      degrees = reading;
+      _doubtful = null;
+    } else {
+      _doubtful = reading;
+    }
+  }
+
+  static double _between(double a, double b) =>
+      ((a - b + 540) % 360 - 180).abs();
+}
 
 /// Nearest point to [p] on the segment from [a] to [b]: its distance from [p]
 /// and how far along the segment it lies (0 to 1).

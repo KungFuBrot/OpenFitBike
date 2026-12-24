@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controllers/live_controller.dart';
 import '../logic/effort.dart';
+import '../logic/geo.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import '../services.dart';
+import 'battery_hint.dart';
 import 'format.dart';
 import 'motion.dart';
 import 'navigation_screen.dart';
@@ -141,7 +143,9 @@ class _RideScreenState extends State<RideScreen> {
       if (_wasActive) _follow = true;
     }
     final point = _recorder.lastPoint;
-    if (point == null) return;
+    if (point == null || !isMovement(_here, point.position, point.accuracy)) {
+      return;
+    }
     _here = point.position;
     if (_follow) _moveTo(point.position);
   }
@@ -261,6 +265,7 @@ class _RideScreenState extends State<RideScreen> {
                         else
                           const SizedBox(height: 12),
                         _hint(context),
+                        const BatteryHint(),
                       ],
                     ),
             ),

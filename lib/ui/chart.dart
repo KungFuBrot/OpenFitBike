@@ -38,6 +38,8 @@ class LineChart extends StatefulWidget {
     required this.formatY,
     required this.label,
     this.maxGap = 90,
+    this.minSpanX = 1,
+    this.minSpanY = 1,
     this.height = 140,
   });
 
@@ -51,6 +53,12 @@ class LineChart extends StatefulWidget {
 
   /// Longer pauses between points, in seconds, leave a gap in the line.
   final double maxGap;
+
+  /// The axes cover at least this much. Without it, a chart that has just
+  /// started stretches a few points over its whole size, and every new one makes
+  /// it jump.
+  final double minSpanX;
+  final double minSpanY;
   final double height;
 
   @override
@@ -120,6 +128,8 @@ class _LineChartState extends State<LineChart>
                 formatX: widget.formatX,
                 formatY: widget.formatY,
                 maxGap: widget.maxGap,
+                minSpanX: widget.minSpanX,
+                minSpanY: widget.minSpanY,
                 touchX: _touchX,
                 reveal: _reveal,
               ),
@@ -142,6 +152,8 @@ class _LinePainter extends CustomPainter {
     required this.formatX,
     required this.formatY,
     required this.maxGap,
+    required this.minSpanX,
+    required this.minSpanY,
     required this.touchX,
     required this.reveal,
   }) : super(repaint: reveal);
@@ -155,6 +167,8 @@ class _LinePainter extends CustomPainter {
   final String Function(double) formatX;
   final String Function(double) formatY;
   final double maxGap;
+  final double minSpanX;
+  final double minSpanY;
   final double? touchX;
   final Animation<double> reveal;
 
@@ -165,11 +179,16 @@ class _LinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final x0 = points.first.x;
-    final x1 = max(points.last.x, x0 + 1);
-    final low = points.map((p) => p.y).reduce(min);
-    final high = points.map((p) => p.y).reduce(max);
-    final step = _niceStep(max(high - low, 1) / 3);
+    final x1 = points.last.x;
+    final x0 = min(points.first.x, x1 - minSpanX);
+    var low = points.map((p) => p.y).reduce(min);
+    var high = points.map((p) => p.y).reduce(max);
+    final missing = minSpanY - (high - low);
+    if (missing > 0) {
+      low -= missing / 2;
+      high += missing / 2;
+    }
+    final step = _niceStep((high - low) / 3);
     final y0 = (low / step).floor() * step;
     final y1 = max((high / step).ceil() * step, y0 + step);
     final width = size.width - _left - _right;

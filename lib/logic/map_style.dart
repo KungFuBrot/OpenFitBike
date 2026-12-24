@@ -59,7 +59,7 @@ Map<String, Object?> prepareStyle(
   final hasStreets = (base['sources']! as Map).containsKey('openmaptiles');
   final below = [
     if (hasStreets) _ways(sport, dark: dark),
-    ..._line(MapSource.route, routeColor),
+    ..._line(MapSource.route, routeColor, parts: true),
     _arrows(MapSource.route),
     ..._line(MapSource.track, trackColor),
     ..._line(MapSource.trackEnd, trackColor),
@@ -201,15 +201,29 @@ Map<String, Object?> _ways(Sport sport, {required bool dark}) => {
   },
 };
 
-List<Map<String, Object?>> _line(String source, String color) => [
+/// With [parts], the coloured pieces of `routeShapes` lie on top of the whole
+/// line.
+List<Map<String, Object?>> _line(
+  String source,
+  String color, {
+  bool parts = false,
+}) => [
   for (final (part, color, width) in [
     ('edge', '#ffffff', 9.0),
     ('line', color, 5.5),
+    if (parts) ('part', ['get', 'color'], 5.5),
   ])
     {
       'id': '$source-$part',
       'type': 'line',
       'source': source,
+      if (parts)
+        'filter': part == 'part'
+            ? ['has', 'color']
+            : [
+                '!',
+                ['has', 'color'],
+              ],
       'layout': {'line-cap': 'round', 'line-join': 'round'},
       'paint': {'line-color': color, 'line-width': width},
     },
@@ -221,6 +235,10 @@ Map<String, Object?> _arrows(String source) => {
   'type': 'symbol',
   'source': source,
   'minzoom': 12,
+  'filter': [
+    '!',
+    ['has', 'color'],
+  ],
   'layout': {
     'symbol-placement': 'line',
     'symbol-spacing': 90,
@@ -247,24 +265,33 @@ Map<String, Object?> _icons(String source, {required bool turning}) => {
   },
 };
 
-Map<String, Object?> lineShape(List<(double, double)> latLon) =>
-    latLon.length < 2
+Map<String, Object?> lineShape(
+  List<(double, double)> latLon, {
+  List<(List<(double, double)>, String)> parts = const [],
+}) => latLon.length < 2
     ? emptyShapes
     : {
         'type': 'FeatureCollection',
         'features': [
-          {
-            'type': 'Feature',
-            'properties': <String, Object?>{},
-            'geometry': {
-              'type': 'LineString',
-              'coordinates': [
-                for (final (lat, lon) in latLon) [lon, lat],
-              ],
-            },
-          },
+          _lineFeature(latLon, null),
+          for (final (points, color) in parts)
+            if (points.length > 1) _lineFeature(points, color),
         ],
       };
+
+Map<String, Object?> _lineFeature(
+  List<(double, double)> latLon,
+  String? color,
+) => {
+  'type': 'Feature',
+  'properties': {'color': ?color},
+  'geometry': {
+    'type': 'LineString',
+    'coordinates': [
+      for (final (lat, lon) in latLon) [lon, lat],
+    ],
+  },
+};
 
 Map<String, Object?> pointShapes(
   Iterable<

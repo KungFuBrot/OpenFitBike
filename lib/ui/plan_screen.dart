@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../controllers/user_settings.dart';
 import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
@@ -14,6 +15,7 @@ import 'ride_map.dart';
 import 'ride_screen.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
+import 'way_bar.dart';
 
 /// Plans a bike route from start to destination.
 class PlanScreen extends StatefulWidget {
@@ -41,8 +43,11 @@ class _PlanScreenState extends State<PlanScreen> {
   LatLng? _here;
   bool _preferPaths = true;
   late Sport _sport = _services.settings.sport;
+  late BikeKind _bike = _services.settings.bike;
   bool _record = true;
   PlannedRoute? _route;
+  RouteColors _colors = RouteColors.ways;
+  List<RoutePart> _parts = const [];
   bool _loading = false;
   String? _problem;
 
@@ -54,6 +59,7 @@ class _PlanScreenState extends State<PlanScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _services.settings.addListener(_onSport);
+      if (_sport == Sport.cycling) unawaited(_services.routing.prepare());
       final here = (await _services.location.current())?.position;
       if (here == null || !mounted) return;
       setState(() => _here = here);
@@ -61,13 +67,17 @@ class _PlanScreenState extends State<PlanScreen> {
     });
   }
 
-  /// The sport is the same here and for recording.
+  /// Sport and bike are the same here and for recording.
   void _onSport() {
-    final sport = _services.settings.sport;
-    if (sport == _sport) return;
-    setState(() => _sport = sport);
+    final UserSettings(:sport, :bike) = _services.settings;
+    final otherBike = sport == Sport.cycling && bike != _bike;
+    if (sport == _sport && !otherBike) return;
+    setState(() {
+      _sport = sport;
+      _bike = bike;
+    });
     // A saved route that was just opened already has this sport.
-    if (_route?.sport != sport) _calculate();
+    if (_route?.sport != sport || otherBike) _calculate();
   }
 
   @override
@@ -112,6 +122,7 @@ class _PlanScreenState extends State<PlanScreen> {
         preferPaths: _preferPaths,
         vias: _vias,
         sport: _sport,
+        bike: _bike,
       );
     } on RoutingException catch (e) {
       problem = e.message;
@@ -119,10 +130,15 @@ class _PlanScreenState extends State<PlanScreen> {
     if (!mounted || request != _request) return;
     setState(() {
       _loading = false;
-      _route = route;
+      _setRoute(route);
       _problem = problem;
     });
     if (route != null) _show(route);
+  }
+
+  void _setRoute(PlannedRoute? route) {
+    _route = route;
+    _parts = route == null ? const [] : routeParts(route, _colors);
   }
 
   Future<Place> _currentPlace() async {
@@ -318,7 +334,7 @@ class _PlanScreenState extends State<PlanScreen> {
       _destination = route.isRoundTrip ? null : route.destination;
       _vias = [for (final v in route.vias) v.place];
       _preferPaths = route.preferPaths;
-      _route = route;
+      _setRoute(route);
       _loading = false;
       _problem = null;
     });
@@ -352,6 +368,7 @@ class _PlanScreenState extends State<PlanScreen> {
             controller: _map,
             sport: _sport,
             route: route?.points ?? const [],
+            routeParts: route == null ? const [] : _parts,
             drawLines: true,
             start: route?.points.first ?? _start?.position,
             destination: _destination?.position,
@@ -504,6 +521,9 @@ class _PlanScreenState extends State<PlanScreen> {
                 _calculate();
               },
             ),
+            // Decides which ground is fine.
+            if (_sport == Sport.cycling)
+              BikePicker(bike: _bike, onChanged: _services.settings.chooseBike),
           ],
         ),
       ),
@@ -516,9 +536,20 @@ class _PlanScreenState extends State<PlanScreen> {
         Stat('Strecke', formatDistance(route.distance)),
         Stat('Dauer', formatRoughDuration(route.duration)),
         Stat('Anstieg', '${route.ascent.round()} m'),
-        Stat(route.sport.pathLabel, '${(route.pathShare * 100).round()} %'),
-        Stat('Hauptstraße', '${(route.busyShare * 100).round()} %'),
+        // Routes saved by older versions know only these shares.
+        if (route.sections.isEmpty) ...[
+          Stat(route.sport.pathLabel, '${(route.pathShare * 100).round()} %'),
+          Stat('Hauptstraße', '${(route.busyShare * 100).round()} %'),
+        ],
       ]),
+      WayBar(
+        route,
+        colors: _colors,
+        onChanged: (colors) => setState(() {
+          _colors = colors;
+          _parts = routeParts(route, colors);
+        }),
+      ),
       CheckboxListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,

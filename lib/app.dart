@@ -114,6 +114,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _services.recorder.addListener(_keepAwake);
     _services.navigation.addListener(_keepAwake);
     _services.live.resume();
+    _services.background.start();
     unawaited(_services.sensor.restore());
     final recovered = await _services.library.recover();
     await _services.library.reload();
@@ -135,8 +136,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _services.live.resume();
+      _services.sensor.hurry();
+      _services.background.setVisible(true);
     } else if (state == AppLifecycleState.paused) {
       _services.live.pause();
+      _services.background.setVisible(false);
     }
   }
 

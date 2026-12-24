@@ -22,8 +22,10 @@ abstract class HealthSource {
   Future<HealthAccess> access();
   Future<HealthAccess> requestAccess();
 
-  /// Whether all kinds this phone knows may be read.
-  bool get complete;
+  /// The kinds this phone knows, and those of them that may be read. Up to date
+  /// after [access].
+  Set<HealthKind> get known;
+  Set<HealthKind> get allowed;
   Future<void> install();
 
   /// Samples of [kinds] between [from] and [to], oldest first. Kinds without
@@ -68,7 +70,9 @@ class HealthConnectSource implements HealthSource {
   Map<HealthKind, HealthDataType> _available = _types;
 
   @override
-  bool get complete => _granted.length == _available.length;
+  Set<HealthKind> get known => _available.keys.toSet();
+  @override
+  Set<HealthKind> get allowed => _granted;
 
   @override
   Future<HealthAccess> access() async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/geo.dart';
 import '../models.dart';
 import '../services.dart';
 import 'format.dart';
@@ -10,6 +11,7 @@ import 'motion.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
 import 'stat_grid.dart';
+import 'way_bar.dart';
 
 Future<void> openNavigation(BuildContext context) => Navigator.of(context)
     .push(MaterialPageRoute<void>(builder: (_) => const NavigationScreen()));
@@ -43,11 +45,20 @@ class _NavigationScreenState extends State<NavigationScreen> {
   final _map = RideMapController();
   bool _follow = true;
   double _heading = 0;
+
+  /// Stays the same while following. Reading it from the map would catch
+  /// values in the middle of a movement.
+  double _zoom = RideMap.guideZoom;
+
+  /// Where the map is centred.
+  LatLng? _center;
   Place? _announced;
 
   @override
   void initState() {
     super.initState();
+    _heading = startBearing(_navigation.route?.points ?? const []);
+    _turn();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _navigation.addListener(_onProgress),
     );
@@ -71,20 +82,37 @@ class _NavigationScreenState extends State<NavigationScreen> {
       _announced = reached;
       showProblem(context, 'Zwischenziel erreicht: ${reached.name}');
     }
-    final p = _navigation.position;
-    if (p == null) return;
-    final fastEnough =
-        (p.speed ?? 0) >= (_navigation.route?.sport.minHeadingSpeed ?? 0);
-    if (fastEnough && p.heading != null) {
-      _heading = p.heading!;
-    }
-    if (_follow) _center();
+    _turn();
+    if (_follow) _followPosition();
   }
 
-  void _center() {
+  /// Takes over the direction of the ride. At a standstill GPS knows none.
+  void _turn() {
+    final p = _navigation.position;
+    final fastEnough =
+        (p?.speed ?? 0) >= (_navigation.route?.sport.minHeadingSpeed ?? 0);
+    if (fastEnough && p?.heading != null) _heading = p!.heading!;
+  }
+
+  void _followPosition() {
     final position = _position;
-    if (position == null) return;
-    _map.follow(position, _map.zoomFrom(15, 17), _heading);
+    if (position == null ||
+        !isMovement(_center, position, _navigation.position?.accuracy)) {
+      return;
+    }
+    _center = position;
+    _map.follow(position, _zoom, _heading);
+  }
+
+  (PlannedRoute, List<RoutePart>)? _parts;
+
+  /// Calculated once per route: the map draws the line again for a new list.
+  List<RoutePart> _partsOf(PlannedRoute route) {
+    final known = _parts;
+    if (known != null && identical(known.$1, route)) return known.$2;
+    final parts = routeParts(route, RouteColors.ways);
+    _parts = (route, parts);
+    return parts;
   }
 
   Future<void> _end() async {
@@ -114,13 +142,17 @@ class _NavigationScreenState extends State<NavigationScreen> {
                       controller: _map,
                       sport: route.sport,
                       route: route.points,
+                      routeParts: _partsOf(route),
                       destination: route.destination.position,
                       vias: [for (final v in route.vias) v.place.position],
                       position: _position,
                       heading: _heading,
-                      fit: route.points,
+                      guide: (
+                        position: _position ?? route.points.first,
+                        bearing: _heading,
+                      ),
                       onReady: () {
-                        if (_follow) _center();
+                        if (_follow) _followPosition();
                       },
                       onMoved: () {
                         if (_follow) setState(() => _follow = false);
@@ -134,7 +166,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         heroTag: null,
                         onPressed: () {
                           setState(() => _follow = true);
-                          _center();
+                          _zoom = _map.zoomFrom(15, RideMap.guideZoom);
+                          _center = null;
+                          _followPosition();
                         },
                         icon: const Icon(Icons.navigation),
                         label: const Text('Zentrieren'),

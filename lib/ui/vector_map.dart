@@ -99,7 +99,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   void _onCreated(gl.MapLibreMapController controller) {
     _controller = controller;
     widget.map.controller?.attach(this);
-    if (widget.map.fit.length > 1) {
+    if (widget.map.guide == null && widget.map.fit.length > 1) {
       fit(widget.map.fit, const EdgeInsets.all(40));
     }
     widget.map.onReady?.call();
@@ -154,8 +154,15 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   /// Sends what has changed since [old], or everything.
   void _update(RideMap? old) {
     final map = widget.map;
-    if (!identical(old?.route, map.route)) {
-      _setLine(MapSource.route, map.route, animated: map.drawLines);
+    final newRoute = !identical(old?.route, map.route);
+    if (newRoute || !identical(old?.routeParts, map.routeParts)) {
+      _setLine(
+        MapSource.route,
+        map.route,
+        parts: map.routeParts,
+        // Other colours for the same way need no drawing.
+        animated: map.drawLines && newRoute,
+      );
     }
     if (!identical(old?.track, map.track)) {
       _setLine(MapSource.track, map.track, animated: map.drawLines);
@@ -188,12 +195,28 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     }
   }
 
-  void _setLine(String source, List<LatLng> points, {required bool animated}) {
-    final all = [for (final p in points) (p.latitude, p.longitude)];
+  void _setLine(
+    String source,
+    List<LatLng> points, {
+    required bool animated,
+    List<RoutePart> parts = const [],
+  }) {
+    List<(double, double)> pairs(Iterable<LatLng> points) => [
+      for (final p in points) (p.latitude, p.longitude),
+    ];
+    final all = pairs(points);
+    Map<String, Object?> shape(int count) => lineShape(
+      all.sublist(0, count),
+      parts: [
+        for (final (way, color) in RoutePart.slice(parts, points, count))
+          (pairs(way), _hex(color)),
+      ],
+    );
+    if (source == MapSource.route) _drawing?.cancel();
     const steps = 14;
     final duration = motion(context, 800);
     if (!animated || all.length < steps * 2 || duration == Duration.zero) {
-      _set(source, lineShape(all));
+      _set(source, shape(all.length));
       return;
     }
     // Grows in a few steps. More would only keep the map busy.
@@ -202,7 +225,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     _drawing = Timer.periodic(duration ~/ steps, (timer) {
       step++;
       final part = Curves.easeInOut.transform(step / steps);
-      _set(source, lineShape(all.sublist(0, (all.length * part).ceil())));
+      _set(source, shape((all.length * part).ceil()));
       if (step == steps) timer.cancel();
     });
   }
@@ -374,21 +397,31 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
   );
 
   @override
-  void follow(LatLng position, double zoom, double bearing) => unawaited(
-    _guard(
-      () async => _controller?.animateCamera(
-        gl.CameraUpdate.newCameraPosition(
-          gl.CameraPosition(
-            target: _gl(position),
-            zoom: zoom - _zoomOffset,
-            bearing: bearing,
-            tilt: _tilt,
-          ),
+  void follow(LatLng position, double zoom, double bearing) {
+    // An overview that is still to come would throw the camera back.
+    _refit?.cancel();
+    unawaited(
+      _guard(
+        // Eases along the ground. An animated flight would zoom out and in
+        // again on the way.
+        () async => _controller?.easeCamera(
+          gl.CameraUpdate.newCameraPosition(_guided(position, zoom, bearing)),
+          // Not the whole second until the next position, to save battery.
+          duration: motion(context, 500),
         ),
-        // Not the whole second until the next position, to save battery.
-        duration: motion(context, 500),
       ),
-    ),
+    );
+  }
+
+  static gl.CameraPosition _guided(
+    LatLng position,
+    double zoom,
+    double bearing,
+  ) => gl.CameraPosition(
+    target: _gl(position),
+    zoom: zoom - _zoomOffset,
+    bearing: bearing,
+    tilt: _tilt,
   );
 
   Timer? _refit;
@@ -452,10 +485,17 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
             },
             child: gl.MapLibreMap(
               styleString: style,
-              initialCameraPosition: gl.CameraPosition(
-                target: _gl(first ?? RideMap.germany),
-                zoom: (first == null ? 6 : 16) - _zoomOffset,
-              ),
+              initialCameraPosition: switch (map.guide) {
+                final guide? => _guided(
+                  guide.position,
+                  RideMap.guideZoom,
+                  guide.bearing,
+                ),
+                null => gl.CameraPosition(
+                  target: _gl(first ?? RideMap.germany),
+                  zoom: (first == null ? 6 : 16) - _zoomOffset,
+                ),
+              },
               onMapCreated: _onCreated,
               onStyleLoadedCallback: _onStyle,
               trackCameraPosition: true,

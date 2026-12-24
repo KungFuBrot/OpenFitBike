@@ -28,6 +28,24 @@ double bearingBetween(LatLng a, LatLng b) {
   return (atan2(y, x) / _degree + 360) % 360;
 }
 
+/// The direction in which a way starts. Its very first metres often lead across
+/// a junction or a yard and say little.
+double startBearing(List<LatLng> way) {
+  if (way.length < 2) return 0;
+  final ahead = way.firstWhere(
+    (p) => distanceBetween(way.first, p) >= 20,
+    orElse: () => way.last,
+  );
+  return bearingBetween(way.first, ahead);
+}
+
+/// Whether [now] is a movement away from [shown], and not just GPS that is
+/// still finding its place. In its first seconds it jumps by dozens of metres.
+bool isMovement(LatLng? shown, LatLng now, double? accuracy) =>
+    shown == null ||
+    (accuracy ?? 0) <= 20 ||
+    distanceBetween(shown, now) > accuracy!;
+
 /// Nearest point to [p] on the segment from [a] to [b]: its distance from [p]
 /// and how far along the segment it lies (0 to 1).
 ({double distance, double fraction}) projectOnSegment(

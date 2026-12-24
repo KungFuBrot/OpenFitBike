@@ -3,37 +3,44 @@ package io.github.kungfubrot.openfitbike
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 // The health plugin needs a FragmentActivity to show the Health Connect permission dialog.
 class MainActivity : FlutterFragmentActivity() {
     private var stepsAnswer: MethodChannel.Result? = null
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-        val steps = StepCounter(applicationContext)
-        EventChannel(messenger, "openfitbike/steps").setStreamHandler(steps)
-        MethodChannel(messenger, "openfitbike/system").setMethodCallHandler { call, result ->
-            when (call.method) {
-                // Asks for the recording notification. Recording also works when this is denied.
-                "requestNotifications" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS)
-                    }
-                    result.success(null)
-                }
-                "prepareSteps" -> prepareSteps(steps, result)
-                else -> result.notImplemented()
-            }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // First, because the Flutter view looks for its engine while the screen is created.
+        AppEngine.start(this)
+        AppEngine.activity = this
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun getCachedEngineId() = AppEngine.ID
+
+    override fun shouldDestroyEngineWithHost() = false
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // When the app was opened again at once, the new screen already uses the engine.
+        if (AppEngine.activity !== this) return
+        AppEngine.activity = null
+        if (isFinishing && !AppEngine.keepAlive) AppEngine.end()
+    }
+
+    fun requestNotifications() {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(permission), NOTIFICATIONS)
         }
     }
 
     /** Answers whether steps can be counted, after asking for the permission if needed. */
-    private fun prepareSteps(steps: StepCounter, result: MethodChannel.Result) {
+    fun prepareSteps(steps: StepCounter, result: MethodChannel.Result) {
         val permission = Manifest.permission.ACTIVITY_RECOGNITION
         when {
             !steps.available -> result.success(false)

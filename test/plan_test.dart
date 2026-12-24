@@ -52,7 +52,8 @@ void main() {
           if (r.url.host.contains('photon')) {
             return http.Response(place(r.url.queryParameters['q']!), 200);
           }
-          asked.add(r.url);
+          // Handing over the rules for bikes is no question about a route.
+          if (r.method == 'GET') asked.add(r.url);
           return http.Response(
             fixture,
             200,
@@ -102,6 +103,12 @@ void main() {
     expect(stops.length, 4);
     expect(find.text('6,2 km'), findsOneWidget);
     expect(find.text('Navigation starten'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // The colours on the route have a legend for the way and for the ground.
+    expect(find.textContaining('Radweg '), findsOneWidget);
+    await tap(find.text('Untergrund'));
+    expect(find.textContaining('Glatt '), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tap(find.text('Speichern'));

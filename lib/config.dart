@@ -2,7 +2,7 @@
 /// internet is listed here, so a service can be swapped in one place.
 library;
 
-const appVersion = '1.4.0';
+const appVersion = '1.5.0';
 
 /// Identifies the app to the map and routing services, as their usage
 /// policies ask for.
@@ -17,6 +17,7 @@ const vectorMapAttribution =
 const mapAttribution = '© OpenStreetMap-Mitwirkende';
 
 final brouterUrl = Uri.parse('https://brouter.de/brouter');
+final brouterProfileUrl = Uri.parse('https://brouter.de/brouter/profile');
 final photonUrl = Uri.parse('https://photon.komoot.io/api/');
 
 const networkTimeout = Duration(seconds: 25);

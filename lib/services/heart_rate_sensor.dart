@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,10 @@ abstract class HeartRateSensor {
 
   /// Reconnects to the sensor chosen last time, if there is one.
   Future<void> restore();
+
+  /// Looks for the chosen sensor right away instead of waiting out the pause
+  /// between two tries.
+  void hurry();
 
   /// Looks for sensors in range. Throws a [SensorException] when Bluetooth
   /// cannot be used.
@@ -78,6 +83,10 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
   static const _scanTime = Duration(seconds: 20);
   static const _retryPause = Duration(seconds: 20);
 
+  /// The pauses grow up to this, or looking for a band that lies in a drawer
+  /// would empty the battery.
+  static const _longestPause = Duration(minutes: 5);
+
   /// Without a packet for this long the link counts as dead.
   static const _silence = Duration(seconds: 20);
 
@@ -89,6 +98,15 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
 
   /// Goes up whenever another sensor is chosen, which ends older loops.
   int _generation = 0;
+
+  /// Ends the pause between two tries.
+  Completer<void>? _pause;
+
+  @override
+  void hurry() {
+    final pause = _pause;
+    if (pause != null && !pause.isCompleted) pause.complete();
+  }
 
   @override
   Stream<SensorState> get states => _states.stream;
@@ -269,6 +287,7 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
   /// chosen or this one is forgotten.
   Future<void> _keepConnected(int generation) async {
     bool current() => generation == _generation;
+    var wait = _retryPause;
     while (current()) {
       var sensor = _chosen!;
       try {
@@ -307,9 +326,18 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
         // Out of range, sharing switched off or Bluetooth off. Try again.
       }
       if (!current()) return;
+      if (_state == SensorState.connected) wait = _retryPause;
       await _disconnect(sensor.id);
       _set(SensorState.searching);
-      await Future<void>.delayed(_retryPause);
+      final pause = _pause = Completer<void>();
+      final timer = Timer(wait, hurry);
+      final started = DateTime.now();
+      await pause.future;
+      timer.cancel();
+      final waitedOut = DateTime.now().difference(started) >= wait;
+      wait = waitedOut
+          ? Duration(seconds: min(wait.inSeconds * 2, _longestPause.inSeconds))
+          : _retryPause;
     }
   }
 

@@ -2,7 +2,7 @@
 
 Android app for cycling and hiking, built with Flutter. It shows live health data, records tours with GPS, guides along routes and evaluates your training. The app's texts are in German.
 
-**Status:** first version. Tested with automated tests and simulated sensors, not yet on a phone with a real Fitbit Air.
+**Status:** early version. Map, live heart rate and Health Connect access work on a phone with a Fitbit Air. Recording and the heart rate with the screen off are not confirmed there yet.
 
 ## Features
 
@@ -10,7 +10,7 @@ Android app for cycling and hiking, built with Flutter. It shows live health dat
 - **Sleep:** sleep index with sleep stages over the night. The band recognises the sleep, the app reads it from Health Connect.
 - **Record:** bike tours and hikes with GPS track and health data between start and stop, on a hike with live steps. Each bike tour remembers its bike.
 - **Tours:** map, average and top speed, elevation profile, heart rate zones, calories and a rough estimate of the power on the pedals. Export and import as GPX or as a file with all data.
-- **Plan and navigate:** route from start to destination with places in between, or as a round trip. With or without a preference for cycle paths or hiking trails, and with turn-by-turn guidance.
+- **Plan and navigate:** route from start to destination with places in between, or as a round trip. Prefers cycle paths even when the way gets longer, and ground that suits your bike. Colours on the route show the kind of way or the ground. With turn-by-turn guidance.
 - **Analysis:** kilometres today, this week, month, year and altogether, distance, time and ascent per week, month or year, heart rate zones, and how resting heart rate and HRV develop over 90 days.
 - **Body data:** weight log, height, age and bike. Optional, for the estimates. They stay on the phone.
 - **Map:** sharp vector map with highlighted cycle paths or trails, tilted while navigating. The classic OpenStreetMap map is a choice in the settings.
@@ -34,7 +34,11 @@ Health data takes two ways into the app:
 | Way | When it arrives | Set up |
 |---|---|---|
 | Bluetooth heart rate | live, every second | Google Health: Connections → Fitbit Air → Share heart rate. Then "Verbinden" in the app. |
-| Health Connect | after Google Health has synced the band | "Zugriff erlauben" in the app |
+| Health Connect: sleep, resting heart rate, HRV, steps and more | after Google Health has synced the band | Google Health: Connections → Partner apps → Sync your favorite health apps → Set up. Then "Zugriff erlauben" in the app. |
+
+**Values missing?** Tap "Warum fehlen Werte?" on the live page. It shows what Health Connect holds of each kind. Google Health does not pass on oxygen, active calories and blood pressure.
+
+**Gaps with the screen off?** Tap "Dauerhaft laufen lassen" on the live page, so that Android does not stop the app to save battery.
 
 A tour gets its missing health data from Health Connect later, when the band has synced.
 

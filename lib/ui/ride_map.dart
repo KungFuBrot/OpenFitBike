@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -51,6 +53,27 @@ class RideMapController {
       _driver?.fit(points, padding);
 }
 
+/// A stretch of a route with its colour. The numbers are indexes into the
+/// route's points.
+class RoutePart {
+  const RoutePart(this.from, this.to, this.color);
+  final int from;
+  final int to;
+  final Color color;
+
+  /// The points of each part within the first [count] points of [route], for
+  /// a line that is still being drawn.
+  static List<(List<LatLng>, Color)> slice(
+    List<RoutePart> parts,
+    List<LatLng> route,
+    int count,
+  ) => [
+    for (final p in parts)
+      if (p.from + 1 < count)
+        (route.sublist(p.from, min(p.to + 1, count)), p.color),
+  ];
+}
+
 /// The map with an optional planned route, ridden track and markers. The user
 /// chooses in the settings which kind of map it is.
 class RideMap extends StatelessWidget {
@@ -59,6 +82,7 @@ class RideMap extends StatelessWidget {
     this.controller,
     this.sport = Sport.cycling,
     this.route = const [],
+    this.routeParts = const [],
     this.track = const [],
     this.trackEnd = const [],
     this.start,
@@ -67,6 +91,7 @@ class RideMap extends StatelessWidget {
     this.position,
     this.heading,
     this.fit = const [],
+    this.guide,
     this.onLongPress,
     this.onReady,
     this.onMoved,
@@ -78,6 +103,9 @@ class RideMap extends StatelessWidget {
   /// Decides which ways are highlighted.
   final Sport sport;
   final List<LatLng> route;
+
+  /// Colours of the route. Without them it is blue all the way.
+  final List<RoutePart> routeParts;
   final List<LatLng> track;
 
   /// The newest part of the way during a tour. Apart from [track], so that
@@ -93,6 +121,10 @@ class RideMap extends StatelessWidget {
 
   /// Points that are visible at first.
   final List<LatLng> fit;
+
+  /// Opens the map the way [RideMapController.follow] shows it, for
+  /// navigation. An overview first would only make the camera jump.
+  final ({LatLng position, double bearing})? guide;
   final void Function(LatLng)? onLongPress;
   final VoidCallback? onReady;
 
@@ -104,6 +136,9 @@ class RideMap extends StatelessWidget {
   final bool drawLines;
 
   static const germany = LatLng(51.2, 10.4);
+
+  /// Zoom level for navigation.
+  static const guideZoom = 17.0;
 
   @override
   Widget build(BuildContext context) {

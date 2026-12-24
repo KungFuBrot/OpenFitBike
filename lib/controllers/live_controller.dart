@@ -98,7 +98,7 @@ class LiveController extends ChangeNotifier {
   }
 
   /// Whether Health Connect could give more than it may so far.
-  bool get moreToAllow => !_health.complete;
+  bool get moreToAllow => _health.allowed.length < _health.known.length;
 
   /// The newest heart rate of all sources.
   HealthSample? get heartRate {
@@ -177,6 +177,23 @@ class LiveController extends ChangeNotifier {
 
   Future<void> _readValues(DateTime now) async {
     final result = <HealthKind, HealthSample>{};
+    Object? problem;
+    // One kind that cannot be read must not take the others along. It keeps its
+    // last value.
+    Future<List<HealthSample>> read(
+      HealthKind kind,
+      DateTime from, {
+      int? newest,
+    }) async {
+      try {
+        return await _health.read({kind}, from, now, newest: newest);
+      } catch (e) {
+        problem = e;
+        if (values[kind] case final old?) result[kind] = old;
+        return const [];
+      }
+    }
+
     // Values that change from day to day, and values somebody measures now and
     // then.
     for (final (kinds, days) in [
@@ -188,7 +205,7 @@ class LiveController extends ChangeNotifier {
           HealthKind.respiratoryRate,
           HealthKind.skinTemperature,
         },
-        2,
+        7,
       ),
       (
         {
@@ -200,26 +217,19 @@ class LiveController extends ChangeNotifier {
         30,
       ),
     ]) {
-      final newest = await _health.read(
-        kinds,
-        now.subtract(Duration(days: days)),
-        now,
-        newest: 1,
-      );
-      for (final s in newest) {
-        result[s.kind] = s;
+      for (final kind in kinds) {
+        final from = now.subtract(Duration(days: days));
+        for (final s in await read(kind, from, newest: 1)) {
+          result[kind] = s;
+        }
       }
     }
     final midnight = DateTime(now.year, now.month, now.day);
-    final amounts = await _health.read(
-      {HealthKind.steps, HealthKind.activeEnergy, HealthKind.totalEnergy},
-      midnight,
-      now,
-    );
     for (final kind in HealthKind.values.where((k) => k.isAmount)) {
+      final amounts = await read(kind, midnight);
       final total = amountWithin(amounts, kind, midnight, now);
       if (total == null) continue;
-      final last = amounts.lastWhere((s) => s.kind == kind);
+      final last = amounts.last;
       result[kind] = HealthSample(
         kind: kind,
         time: last.end ?? last.time,
@@ -227,6 +237,7 @@ class LiveController extends ChangeNotifier {
         source: last.source,
       );
     }
+    if (result.isEmpty && problem != null) throw problem!;
     values = result;
   }
 

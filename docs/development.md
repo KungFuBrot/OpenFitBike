@@ -11,6 +11,7 @@
 | `lib/controllers/` | State of the live view, recording, navigation and tour list |
 | `lib/ui/` | Screens |
 | `lib/demo/` | Simulated sensors |
+| `assets/routing/` | Rules for bike routes |
 
 ## Decisions
 
@@ -20,17 +21,24 @@
 
 **Read only.** The app writes nothing into Health Connect.
 
-**Recording with the screen off.** GPS runs in geolocator's foreground service, which keeps the app alive. Data is saved every five seconds. Swiping the app away ends the recording. The next start then saves the tour up to that point.
+**Running without the screen.** GPS runs in geolocator's foreground service, the live heart rate in the app's own (`PulseService`). Both show a notification, which Android demands. The Flutter engine belongs to the app and not to its screen (`AppEngine`): during a tour, navigation or live heart rate it goes on when the app is swiped away. Otherwise it ends with the screen. Some makers of phones stop apps anyway, so the app offers to ask Android for an exception from battery saving. Data is saved every five seconds, and the next start saves a tour that was cut off.
 
-**Preferring cycle paths.** No single BRouter profile was best on five test routes. With the switch on, the app asks for `trekking` with and without `consider_traffic` and takes the answer with more cycle path, less main road and no long detour. With the switch off it uses `fastbike`. Measured on 2026-12-23, share of cycle path / main road without cycle path:
+**Google Health has to be told to share.** It writes to Health Connect only after it was set up there. Its [help page](https://support.google.com/googlehealth/answer/14506680) lists what it writes: no oxygen, no active calories and no blood pressure (read on 2026-12-24). `HealthCheckScreen` shows for each kind whether the permission, the data or the reading is the problem.
 
-| Route | On | Off |
-|---|---|---|
-| Berlin, short | 67 % / 1 % | 63 % / 27 % |
-| Berlin, across | 88 % / 1 % | 64 % / 24 % |
-| Hamburg | 41 % / 8 % | 56 % / 16 % |
-| Munich | 85 % / 2 % | 71 % / 5 % |
-| Countryside near Göttingen | 47 % / 12 % | 10 % / 50 % |
+**Preferring cycle paths.** BRouter's own `trekking` profile rates a residential street nearly as good as a cycle path (1.1 to 1.0), counts sett paving as smooth and does not know the kind of bike. So the app brings its own rules, `assets/routing/bike.brf`, made from `trekking` (MIT licence). A kilometre of cycle path costs 1, a quiet street 2.1, a main road 3.4 to 7. Bad ground costs extra, depending on the bike (`RoutingService._ground`). The app hands the file to BRouter when the first route is planned, and again when BRouter has forgotten it. If BRouter refuses, the app takes the better answer of two standard profiles. With the switch off it uses `fastbike`. Measured on 2026-12-24 for a trekking bike, share of cycle path or lane / main road without either:
+
+| Route | `trekking` | Own rules | Longer by |
+|---|---|---|---|
+| Berlin, short | 61 % / 22 % | 73 % / 0 % | 0.3 km |
+| Berlin, across | 89 % / 1 % | 85 % / 0 % | 0.5 km |
+| Hamburg | 85 % / 6 % | 92 % / 0 % | 0.6 km |
+| Munich | 71 % / 1 % | 71 % / 1 % | 0 km |
+| Cologne | 78 % / 1 % | 90 % / 0 % | 0.3 km |
+| Countryside near Göttingen | 45 % / 8 % | 44 % / 4 % | 0.2 km |
+
+Across Berlin the share falls because painted lanes give way to paths of their own: those rise from 62 to 66 %. In Hamburg they rise from 40 to 57 %.
+
+**Colours on the route.** BRouter names the OpenStreetMap tags of every piece of the way. `ways.dart` turns them into five kinds of way and five kinds of ground. A path beside the road counts as a cycle path, a painted lane does not. The colours were checked for colour blindness.
 
 **Hiking.** Uses BRouter's `hiking-mountain` profile, limited to SAC scale T2, so without exposed paths. With the switch on, `path_preference` is 20. On three test routes that raised the share of footpaths from 57 to 85 % (Brocken), 52 to 71 % (Bastei) and 97 to 98 % (Grunewald). BRouter's walking times are optimistic, so the app calculates them after DIN 33466, without breaks. On a hike, slower movement still counts as moving.
 

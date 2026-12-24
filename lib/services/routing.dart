@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
 import '../data/tour_store.dart';
 import '../logic/route_tracker.dart';
+import '../logic/ways.dart';
 import '../models.dart';
 
 class RoutingException implements Exception {
@@ -16,14 +18,29 @@ class RoutingException implements Exception {
   final String message;
 }
 
+/// BRouter does not know the profile (any more).
+class _UnknownProfile extends RoutingException {
+  const _UnknownProfile() : super('Der Routendienst hat ein Problem.');
+}
+
 /// Finds places and routes. Both services use OpenStreetMap data.
 class RoutingService {
   RoutingService({
     http.Client? client,
     this.retryPause = const Duration(seconds: 2),
+    this.loadProfile = _bikeProfile,
   }) : _client = client ?? http.Client();
   final http.Client _client;
   final Duration retryPause;
+
+  /// The app's own rules for bikes, which BRouter follows.
+  final Future<String> Function() loadProfile;
+
+  static Future<String> _bikeProfile() =>
+      rootBundle.loadString('assets/routing/bike.brf');
+
+  /// Name under which BRouter knows the app's rules. It keeps them for a while.
+  String? _profile;
 
   // Browsers do not let pages set this header.
   static const _headers = kIsWeb
@@ -50,15 +67,16 @@ class RoutingService {
 
   /// Calculates a route that passes [vias] in their order.
   ///
-  /// By bike: without [preferPaths] it takes the faster way. With it, no single
-  /// BRouter profile is best everywhere, so two are asked and the better
-  /// answer wins.
+  /// By bike: without [preferPaths] it takes the faster way. With it, BRouter
+  /// follows the app's own rules: cycle paths are worth a detour, and the
+  /// ground has to suit the [bike].
   Future<PlannedRoute> route(
     Place start,
     Place destination, {
     required bool preferPaths,
     List<Place> vias = const [],
     Sport sport = Sport.cycling,
+    BikeKind? bike,
   }) async {
     String point(Place p) =>
         '${p.position.longitude.toStringAsFixed(6)},'
@@ -80,6 +98,7 @@ class RoutingService {
       preferPaths: preferPaths,
       vias: vias,
       sport: sport,
+      bike: sport == Sport.cycling ? bike : null,
     );
     if (sport == Sport.hiking) {
       return ask({
@@ -92,6 +111,71 @@ class RoutingService {
     }
     if (!preferPaths) return ask({'profile': 'fastbike'});
 
+    final ground = _ground(bike ?? BikeKind.trekking);
+    // The second time, because BRouter clears such profiles away now and then.
+    for (var i = 0; i < 2; i++) {
+      final own = await _ownProfile();
+      if (own == null) break;
+      try {
+        return await ask({'profile': own, ...ground});
+      } on _UnknownProfile {
+        _profile = null;
+      }
+    }
+    return _withStandardProfiles(ask);
+  }
+
+  /// Extra cost of a kilometre on each kind of ground, as a multiple of the
+  /// same way on asphalt.
+  static Map<String, String> _ground(BikeKind bike) {
+    final (fine, rough, bad, cobbles) = switch (bike) {
+      BikeKind.road => (2.0, 5.0, 8.0, 2.5),
+      BikeKind.gravel => (0.0, 0.15, 1.5, 0.6),
+      BikeKind.trekking || BikeKind.electric => (0.15, 0.8, 2.5, 0.8),
+      BikeKind.mountain => (0.0, 0.0, 0.6, 0.3),
+    };
+    return {
+      'profile:ground_fine': '$fine',
+      'profile:ground_rough': '$rough',
+      'profile:ground_bad': '$bad',
+      'profile:ground_cobbles': '$cobbles',
+    };
+  }
+
+  /// Hands the app's rules to BRouter ahead of time, so that the first route
+  /// comes sooner.
+  Future<void> prepare() => _ownProfile();
+
+  Future<String?>? _handover;
+
+  /// The app's rules at BRouter, handed over once. Null when that does not
+  /// work.
+  Future<String?> _ownProfile() async =>
+      _profile ??
+      await (_handover ??= _handOver().whenComplete(() => _handover = null));
+
+  Future<String?> _handOver() async {
+    try {
+      final response = await _client
+          .post(
+            brouterProfileUrl,
+            headers: _headers,
+            body: utf8.encode(await loadProfile()),
+          )
+          .timeout(const Duration(seconds: 10));
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      if (json['error'] != null) return null;
+      return _profile = json['profileid'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The way out when BRouter does not take the app's rules: none of its own
+  /// profiles is best everywhere, so two are asked and the better answer wins.
+  Future<PlannedRoute> _withStandardProfiles(
+    Future<PlannedRoute> Function(Map<String, String>) ask,
+  ) async {
     RoutingException? problem;
     final routes = <PlannedRoute>[];
     Future<void> tryProfile(Map<String, String> profile) async {
@@ -124,6 +208,10 @@ class RoutingService {
     }
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (response.statusCode == 200) return body;
+    // Measured on brouter.de: status 500 and an empty body.
+    if (response.statusCode == 500 && url.query.contains('custom_')) {
+      throw const _UnknownProfile();
+    }
     if (body.contains('not mapped')) {
       throw const RoutingException(
         'Ein Punkt der Route liegt nicht an einem Weg. '
@@ -135,10 +223,12 @@ class RoutingService {
         'Zwischen diesen Punkten gibt es keinen Weg.',
       );
     }
-    // Measured on brouter.de: only very long routes get this answer.
+    // Measured on brouter.de: very long routes get this answer, and too many
+    // requests in a short time.
     if (response.statusCode == 403) {
       throw const RoutingException(
-        'Der Dienst lehnt die Route ab. Vermutlich ist sie zu lang.',
+        'Der Dienst lehnt die Route ab. Sie ist zu lang, oder es waren zu '
+        'viele Anfragen. Warte kurz und versuche es noch einmal.',
       );
     }
     // BRouter cancels requests with status 400 when it is busy. The same
@@ -222,6 +312,7 @@ PlannedRoute parseRoute(
   required bool preferPaths,
   List<Place> vias = const [],
   Sport sport = Sport.cycling,
+  BikeKind? bike,
 }) {
   final Map<String, dynamic> feature;
   try {
@@ -275,7 +366,34 @@ PlannedRoute parseRoute(
       sport == Sport.hiking ? isRoadWithoutSidewalk : isBusyRoad,
     ),
     preferPaths: preferPaths,
+    bike: bike,
     vias: locateVias(points, vias),
+    sections: _sections(messages, points, sport),
+  );
+}
+
+List<WaySection> _sections(List messages, List<LatLng> points, Sport sport) {
+  if (messages.length < 2) return const [];
+  final header = messages.first as List;
+  final [lon, lat, distance, tags] = [
+    for (final name in ['Longitude', 'Latitude', 'Distance', 'WayTags'])
+      header.indexOf(name),
+  ];
+  if ([lon, lat, distance, tags].any((i) => i < 0)) return const [];
+  int number(Object? value) => int.tryParse('$value') ?? 0;
+  int millionths(double degrees) => (degrees * 1e6).round();
+  return waySections(
+    [for (final p in points) (millionths(p.longitude), millionths(p.latitude))],
+    [
+      for (final row in messages.skip(1))
+        (
+          number(row[lon]),
+          number(row[lat]),
+          number(row[distance]),
+          '${row[tags]}',
+        ),
+    ],
+    sport,
   );
 }
 
@@ -294,79 +412,6 @@ double _share(List messages, bool Function(String wayTags) test) {
     if (test('${row[tags]}')) matching += metres;
   }
   return total == 0 ? 0 : matching / total;
-}
-
-/// Whether OpenStreetMap way tags describe a way meant for bikes: a cycle path
-/// or lane, a bicycle street, or a path signposted for cycling.
-bool isCycleway(String wayTags) {
-  const lanes = {
-    'lane',
-    'track',
-    'opposite_lane',
-    'opposite_track',
-    'share_busway',
-  };
-  for (final tag in wayTags.split(' ')) {
-    final at = tag.indexOf('=');
-    if (at < 0) continue;
-    final key = tag.substring(0, at);
-    final value = tag.substring(at + 1);
-    if (tag == 'highway=cycleway' ||
-        tag == 'bicycle_road=yes' ||
-        tag == 'cyclestreet=yes' ||
-        tag == 'bicycle=designated') {
-      return true;
-    }
-    final isLaneKey =
-        key == 'cycleway' ||
-        key == 'cycleway:left' ||
-        key == 'cycleway:right' ||
-        key == 'cycleway:both';
-    if (isLaneKey && lanes.contains(value)) return true;
-  }
-  return false;
-}
-
-const _mainRoads = {
-  'highway=trunk',
-  'highway=trunk_link',
-  'highway=primary',
-  'highway=primary_link',
-  'highway=secondary',
-  'highway=secondary_link',
-  'highway=tertiary',
-  'highway=tertiary_link',
-};
-
-/// Whether the way is a main road without a path or lane for bikes.
-bool isBusyRoad(String wayTags) =>
-    wayTags.split(' ').any(_mainRoads.contains) && !isCycleway(wayTags);
-
-/// Whether the way is a trail or another way away from cars.
-bool isFootpath(String wayTags) {
-  const paths = {
-    'highway=path',
-    'highway=track',
-    'highway=footway',
-    'highway=bridleway',
-    'highway=steps',
-    'highway=pedestrian',
-  };
-  return wayTags.split(' ').any(paths.contains);
-}
-
-/// Whether the way is a main road where walkers have no way of their own.
-bool isRoadWithoutSidewalk(String wayTags) {
-  const beside = {
-    'sidewalk=both',
-    'sidewalk=left',
-    'sidewalk=right',
-    'sidewalk=yes',
-    'foot=use_sidepath',
-    'foot=designated',
-  };
-  final tags = wayTags.split(' ');
-  return tags.any(_mainRoads.contains) && !tags.any(beside.contains);
 }
 
 /// Walking time after the German standard DIN 33466: 4 km/h on the flat, 300 m

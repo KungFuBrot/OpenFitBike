@@ -13,6 +13,9 @@ class SleepController extends ChangeNotifier {
 
   static const _days = 30;
   static const _fresh = Duration(minutes: 30);
+
+  /// Without any night yet, it may just be on its way.
+  static const _soon = Duration(minutes: 5);
   DateTime? _read;
   bool _reading = false;
 
@@ -21,12 +24,16 @@ class SleepController extends ChangeNotifier {
 
   Night? get last => nights.lastOrNull;
 
+  /// Whether the nights have been read at least once.
+  bool get loaded => _read != null;
+
   /// Reads again when the last read is a while ago, or with [force].
   Future<void> load({bool force = false}) async {
     final now = DateTime.now();
     final read = _read;
     if (_reading) return;
-    if (!force && read != null && now.difference(read) < _fresh) return;
+    final fresh = nights.isEmpty ? _soon : _fresh;
+    if (!force && read != null && now.difference(read) < fresh) return;
     _reading = true;
     try {
       nights = nightsIn(

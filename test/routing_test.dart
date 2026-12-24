@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfitbike/controllers/navigation_controller.dart';
 import 'package:openfitbike/logic/route_tracker.dart';
+import 'package:openfitbike/logic/ways.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/routing.dart';
 
@@ -110,26 +111,142 @@ void main() {
       expect(round.tourName, 'Rundtour über A');
     });
 
-    test('the switch changes the request', () async {
+    http.Response takesProfile(String id) =>
+        http.Response('{"profileid": "$id"}', 200);
+
+    test('cycle paths and ground follow the app\'s own rules', () async {
+      final requests = <http.Request>[];
+      final service = RoutingService(
+        client: MockClient((r) async {
+          requests.add(r);
+          return r.method == 'POST'
+              ? takesProfile('custom_1')
+              : http.Response(fixture, 200);
+        }),
+        loadProfile: () async => 'rules',
+      );
+      Future<PlannedRoute> plan(BikeKind bike, {bool preferPaths = true}) =>
+          service.route(
+            start,
+            destination,
+            preferPaths: preferPaths,
+            bike: bike,
+          );
+      final route = await plan(BikeKind.road);
+      await plan(BikeKind.mountain);
+      await plan(BikeKind.road, preferPaths: false);
+      expect(requests.first.body, 'rules');
+      // Handed over once, used twice.
+      expect(requests.map((r) => r.url.queryParameters['profile']), [
+        null,
+        'custom_1',
+        'custom_1',
+        'fastbike',
+      ]);
+      double rough(int i) => double.parse(
+        requests[i].url.queryParameters['profile:ground_rough']!,
+      );
+      expect(rough(1), greaterThan(rough(2)));
+      expect(
+        requests[1].url.queryParameters['lonlats'],
+        '13.377700,52.516300|13.440000,52.540000',
+      );
+      expect(route.bike, BikeKind.road);
+      expect(PlannedRoute.fromJson(route.toJson()).bike, BikeKind.road);
+    });
+
+    test('hands the rules over again when BRouter forgot them', () async {
+      var uploads = 0;
+      final service = RoutingService(
+        client: MockClient((r) async {
+          if (r.method == 'POST') return takesProfile('custom_${++uploads}');
+          return r.url.queryParameters['profile'] == 'custom_1'
+              ? http.Response('', 500)
+              : http.Response(fixture, 200);
+        }),
+        loadProfile: () async => 'rules',
+        retryPause: Duration.zero,
+      );
+      final route = await service.route(start, destination, preferPaths: true);
+      expect(route.points, isNotEmpty);
+      expect(uploads, 2);
+    });
+
+    test('uses the standard profiles when BRouter refuses the rules', () async {
       final requests = <Uri>[];
       final service = RoutingService(
         client: MockClient((r) async {
+          if (r.method == 'POST') {
+            return http.Response('{"profileid": "x", "error": "oops"}', 200);
+          }
           requests.add(r.url);
           return http.Response(fixture, 200);
         }),
+        loadProfile: () async => 'rules',
       );
       await service.route(start, destination, preferPaths: true);
-      await service.route(start, destination, preferPaths: false);
       expect(requests.map((r) => r.queryParameters['profile']), [
         'trekking',
         'trekking',
-        'fastbike',
       ]);
       expect(requests[1].queryParameters['profile:consider_traffic'], '1');
-      expect(
-        requests[0].queryParameters['lonlats'],
-        '13.377700,52.516300|13.440000,52.540000',
+    });
+
+    test('knows way and ground of every stretch', () {
+      final route = parseRoute(
+        fixture,
+        start: start,
+        destination: destination,
+        preferPaths: true,
       );
+      final sections = route.sections;
+      expect(sections.first.from, 0);
+      expect(sections.last.to, route.points.length - 1);
+      for (var i = 1; i < sections.length; i++) {
+        expect(sections[i].from, sections[i - 1].to, reason: 'no gaps');
+      }
+      expect(
+        sections.fold(0, (sum, s) => sum + s.metres),
+        closeTo(route.distance, 20),
+      );
+      double share(Set<WayKind> kinds) =>
+          sections
+              .where((s) => kinds.contains(s.way))
+              .fold(0, (sum, s) => sum + s.metres) /
+          route.distance;
+      expect(
+        share({WayKind.own, WayKind.lane}),
+        closeTo(route.pathShare, 0.01),
+      );
+      expect(share({WayKind.busy}), closeTo(route.busyShare, 0.01));
+      final copy = PlannedRoute.fromJson(route.toJson()).sections;
+      expect(copy.length, sections.length);
+      expect(copy[3].ground, sections[3].ground);
+      // Routes saved by version 1.4.
+      expect(
+        PlannedRoute.fromJson(route.toJson()..remove('sections')).sections,
+        isEmpty,
+      );
+    });
+
+    test('tells ways and ground apart', () {
+      WayKind bike(String tags) => wayKind(tags, Sport.cycling);
+      expect(bike('highway=cycleway surface=asphalt'), WayKind.own);
+      expect(bike('highway=primary cycleway:right=track'), WayKind.own);
+      expect(bike('highway=primary cycleway:right=lane'), WayKind.lane);
+      expect(bike('highway=path bicycle=designated'), WayKind.own);
+      expect(bike('highway=track tracktype=grade2'), WayKind.nature);
+      expect(bike('highway=residential'), WayKind.quiet);
+      expect(bike('highway=secondary'), WayKind.busy);
+      expect(wayKind('highway=track', Sport.hiking), WayKind.own);
+      expect(wayKind('highway=tertiary', Sport.hiking), WayKind.busy);
+      expect(groundKind('surface=asphalt'), GroundKind.smooth);
+      expect(groundKind('surface=sett'), GroundKind.cobbles);
+      expect(groundKind('surface=sett smoothness=good'), GroundKind.smooth);
+      expect(groundKind('surface=fine_gravel'), GroundKind.fine);
+      expect(groundKind('surface=ground'), GroundKind.rough);
+      expect(groundKind('highway=track tracktype=grade4'), GroundKind.rough);
+      expect(groundKind('highway=residential'), GroundKind.unknown);
     });
 
     test('hiking has its own profile, paths and walking time', () async {
@@ -192,6 +309,7 @@ void main() {
         RoutingService(
           client: MockClient((_) async => http.Response(body, status)),
           retryPause: Duration.zero,
+          loadProfile: () async => throw StateError('none'),
         ).route(start, destination, preferPaths: true),
         throwsA(
           isA<RoutingException>().having(
@@ -221,6 +339,7 @@ void main() {
               : http.Response(fixture, 200);
         }),
         retryPause: Duration.zero,
+        loadProfile: () async => throw StateError('none'),
       );
       final route = await service.route(start, destination, preferPaths: true);
       expect(route.points, isNotEmpty);
@@ -250,6 +369,7 @@ void main() {
               : http.Response(fixture, 200),
         ),
         retryPause: Duration.zero,
+        loadProfile: () async => throw StateError('none'),
       );
       final route = await service.route(start, destination, preferPaths: true);
       expect(route.distance, 6152);
@@ -429,6 +549,7 @@ void main() {
           requests.add(r.url);
           return http.Response(fixture, 200);
         }),
+        loadProfile: () async => throw StateError('none'),
       ),
     );
     await navigation.start(straight([metres(0), metres(1000)]));

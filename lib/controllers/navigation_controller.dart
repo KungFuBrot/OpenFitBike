@@ -124,6 +124,7 @@ class NavigationController extends ChangeNotifier {
         preferPaths: old.preferPaths,
         vias: [for (final v in vias) v.place],
         sport: old.sport,
+        bike: old.bike,
       );
       // Navigation may have ended or changed in the meantime.
       if (!identical(route, old)) return;

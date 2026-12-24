@@ -66,6 +66,8 @@ class DemoSensor implements HeartRateSensor {
 
   @override
   Future<void> restore() async {}
+  @override
+  void hurry() {}
 
   @override
   Stream<List<FoundSensor>> search() async* {
@@ -113,7 +115,9 @@ class DemoHealth implements HealthSource {
       _granted ? HealthAccess.granted : HealthAccess.notGranted;
 
   @override
-  bool get complete => _granted;
+  Set<HealthKind> get known => HealthKind.values.toSet();
+  @override
+  Set<HealthKind> get allowed => _granted ? known : const {};
 
   @override
   Future<HealthAccess> requestAccess() async {
@@ -179,7 +183,9 @@ class DemoHealth implements HealthSource {
     add(HealthKind.vo2Max, 44, const Duration(days: 3));
     add(HealthKind.systolic, 122, const Duration(days: 5));
     add(HealthKind.diastolic, 78, const Duration(days: 5));
-    if (kinds.contains(HealthKind.sleep)) result.addAll(_sleep(from, end));
+    if (kinds.any((k) => k.isSleep)) {
+      result.addAll(_sleep(from, end).where((s) => kinds.contains(s.kind)));
+    }
     add(HealthKind.respiratoryRate, 14.2, const Duration(hours: 6));
     for (final (kind, perMinute) in [
       (HealthKind.steps, 9.0),

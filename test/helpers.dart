@@ -55,14 +55,17 @@ class FakeSensor implements HeartRateSensor {
   Stream<HealthSample> get samples => controller.stream;
   @override
   Stream<List<int>> get beats => beatController.stream;
+  final stateController = StreamController<SensorState>.broadcast();
   @override
-  Stream<SensorState> get states => const Stream.empty();
+  Stream<SensorState> get states => stateController.stream;
   @override
   SensorState state = SensorState.off;
   @override
   String? name;
   @override
   Future<void> restore() async {}
+  @override
+  void hurry() {}
   @override
   Stream<List<FoundSensor>> search() => const Stream.empty();
   @override
@@ -85,8 +88,12 @@ class FakeHealth implements HealthSource {
   List<HealthSample> samples = [];
   bool fails = false;
 
+  /// Kinds that cannot be read.
+  Set<HealthKind> broken = {};
   @override
-  bool complete = true;
+  Set<HealthKind> known = HealthKind.values.toSet();
+  @override
+  Set<HealthKind> allowed = HealthKind.values.toSet();
   @override
   Future<HealthAccess> access() async => state;
   @override
@@ -100,7 +107,7 @@ class FakeHealth implements HealthSource {
     DateTime to, {
     int? newest,
   }) async {
-    if (fails) throw StateError('rate limit');
+    if (fails || kinds.any(broken.contains)) throw StateError('rate limit');
     return [
       for (final s in samples)
         if (kinds.contains(s.kind) &&

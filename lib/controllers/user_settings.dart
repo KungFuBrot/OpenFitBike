@@ -34,6 +34,9 @@ class UserSettings extends ChangeNotifier {
   /// In a browser, dialogs above the new map would not get any clicks.
   MapKind map = kIsWeb ? MapKind.classic : MapKind.vector;
 
+  /// Whether the live heart rate goes on with the screen off or the app closed.
+  bool backgroundPulse = true;
+
   /// The sport chosen last.
   Sport sport = Sport.cycling;
 
@@ -94,6 +97,7 @@ class UserSettings extends ChangeNotifier {
         Appearance.values.asNameMap()[prefs.getString('appearance')] ??
         Appearance.system;
     map = MapKind.values.asNameMap()[prefs.getString('map')] ?? map;
+    backgroundPulse = prefs.getBool('backgroundPulse') ?? true;
     sport = Sport.parse(prefs.getString('sport'));
     birthYear = prefs.getInt('birthYear');
     sex = Sex.values.asNameMap()[prefs.getString('sex')] ?? Sex.unknown;
@@ -128,6 +132,7 @@ class UserSettings extends ChangeNotifier {
     };
     await prefs.setString('appearance', appearance.name);
     await prefs.setString('map', map.name);
+    await prefs.setBool('backgroundPulse', backgroundPulse);
     await prefs.setString('sport', sport.name);
     await number('birthYear', birthYear);
     await prefs.setString('sex', sex.name);

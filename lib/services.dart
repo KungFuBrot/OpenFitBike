@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'controllers/background_controller.dart';
 import 'controllers/live_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/recorder.dart';
@@ -13,6 +14,7 @@ import 'demo/demo_services.dart';
 import 'services/health_source.dart';
 import 'services/heart_rate_sensor.dart';
 import 'services/location_source.dart';
+import 'services/phone_system.dart';
 import 'services/routing.dart';
 import 'services/step_source.dart';
 import 'services/style_store.dart';
@@ -21,10 +23,11 @@ import 'services/style_store.dart';
 class AppServices {
   AppServices({
     required TourStore store,
-    required HealthSource health,
+    required this.health,
     required this.sensor,
     required this.location,
     StepSource steps = const NoSteps(),
+    this.phone = const NoSystem(),
     RoutingService? routing,
   }) : routing = routing ?? RoutingService() {
     live = LiveController(health, sensor);
@@ -33,11 +36,20 @@ class AppServices {
     sleep = SleepController(health);
     recorder = Recorder(store, library, location, sensor, steps);
     navigation = NavigationController(location, this.routing);
+    background = BackgroundController(
+      phone,
+      sensor,
+      recorder,
+      navigation,
+      settings,
+    );
   }
 
+  final HealthSource health;
   final HeartRateSensor sensor;
   final LocationSource location;
   final RoutingService routing;
+  final PhoneSystem phone;
   late final LiveController live;
   late final TourLibrary library;
   late final TrendsController trends;
@@ -46,6 +58,7 @@ class AppServices {
   final styles = StyleStore();
   late final Recorder recorder;
   late final NavigationController navigation;
+  late final BackgroundController background;
 
   static Future<AppServices> real() async {
     final services = AppServices(
@@ -54,6 +67,7 @@ class AppServices {
       sensor: BluetoothHeartRateSensor(),
       location: GpsLocationSource(),
       steps: PhoneStepSource(),
+      phone: AndroidSystem(),
     );
     // Before the first frame, or a dark app would start with a light flash.
     await services.settings.load();

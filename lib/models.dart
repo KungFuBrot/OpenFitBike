@@ -298,6 +298,62 @@ enum TurnKind {
   final String label;
 }
 
+/// What a stretch of a route is, seen from the bike or on foot.
+enum WayKind {
+  /// Made for the sport and apart from cars: a cycle path, or a footpath.
+  own,
+
+  /// Only a painted lane, or shared with buses.
+  lane,
+
+  /// By bike: a track, park way or trail that is not signposted for bikes.
+  nature,
+  quiet,
+
+  /// A main road without a way for the sport.
+  busy;
+
+  String label(Sport sport) => switch ((this, sport)) {
+    (own, Sport.cycling) => 'Radweg',
+    (own, Sport.hiking) => 'Fuß- und Wanderweg',
+    (lane, _) => 'Radstreifen',
+    (nature, _) => 'Feld-, Wald-, Parkweg',
+    (quiet, Sport.cycling) => 'Nebenstraße',
+    (quiet, Sport.hiking) => 'Straße',
+    (busy, Sport.cycling) => 'Hauptstraße',
+    (busy, Sport.hiking) => 'Hauptstraße ohne Gehweg',
+  };
+}
+
+enum GroundKind {
+  smooth('Glatt'),
+  fine('Feiner Kies'),
+  rough('Schotter, Erde'),
+  cobbles('Kopfsteinpflaster'),
+  unknown('Unbekannt');
+
+  const GroundKind(this.label);
+  final String label;
+}
+
+/// A stretch of a route on the same kind of way and ground.
+class WaySection {
+  const WaySection(
+    this.from,
+    this.to, {
+    required this.way,
+    required this.ground,
+    required this.metres,
+  });
+
+  /// Indexes into the route's points.
+  final int from;
+  final int to;
+  final WayKind way;
+  final GroundKind ground;
+  final int metres;
+}
+
 /// A place on the way that the route has to pass.
 class Via {
   const Via(this.place, this.pointIndex);
@@ -336,7 +392,9 @@ class PlannedRoute {
     required this.pathShare,
     required this.busyShare,
     required this.preferPaths,
+    this.bike,
     this.vias = const [],
+    this.sections = const [],
   });
 
   final String id;
@@ -361,8 +419,14 @@ class PlannedRoute {
   final double busyShare;
   final bool preferPaths;
 
+  /// The bike whose tyres the ground suits.
+  final BikeKind? bike;
+
   /// Places in between, in riding order.
   final List<Via> vias;
+
+  /// Kinds of way and ground. Empty on routes saved before version 1.5.
+  final List<WaySection> sections;
 
   bool get isRoundTrip => start.position == destination.position;
 
@@ -402,6 +466,11 @@ class PlannedRoute {
     'vias': [
       for (final v in vias) {..._placeToJson(v.place), 'index': v.pointIndex},
     ],
+    'bike': bike?.name,
+    'sections': [
+      for (final s in sections)
+        [s.from, s.to, s.way.name, s.ground.name, s.metres],
+    ],
   };
 
   static PlannedRoute fromJson(Map<String, dynamic> json) => PlannedRoute(
@@ -433,6 +502,17 @@ class PlannedRoute {
       // Routes saved by version 1.0 have none.
       for (final v in json['vias'] as List? ?? const [])
         Via(_placeFromJson(v as Map<String, dynamic>), v['index'] as int),
+    ],
+    bike: BikeKind.values.asNameMap()[json['bike']],
+    sections: [
+      for (final s in json['sections'] as List? ?? const [])
+        WaySection(
+          s[0] as int,
+          s[1] as int,
+          way: WayKind.values.byName(s[2] as String),
+          ground: GroundKind.values.byName(s[3] as String),
+          metres: s[4] as int,
+        ),
     ],
   );
 

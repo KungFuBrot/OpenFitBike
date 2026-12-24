@@ -77,6 +77,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
   Widget build(BuildContext context) {
     final RideMap(
       :route,
+      :routeParts,
       :track,
       :trackEnd,
       :start,
@@ -84,6 +85,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       :vias,
       :position,
       :fit,
+      :guide,
       :onLongPress,
       :drawLines,
     ) = widget.map;
@@ -99,9 +101,15 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
-        initialCenter: fit.length == 1 ? fit.first : RideMap.germany,
-        initialZoom: fit.length == 1 ? 15 : 6,
-        initialCameraFit: fit.length > 1
+        initialCenter:
+            guide?.position ?? (fit.length == 1 ? fit.first : RideMap.germany),
+        initialZoom: guide != null
+            ? RideMap.guideZoom
+            : fit.length == 1
+            ? 15
+            : 6,
+        initialRotation: -(guide?.bearing ?? 0),
+        initialCameraFit: guide == null && fit.length > 1
             ? CameraFit.coordinates(
                 coordinates: fit,
                 padding: const EdgeInsets.all(40),
@@ -123,7 +131,8 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       ),
       children: [
         if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
-        if (route.length > 1) _Line(route, routeColor, animated: drawLines),
+        if (route.length > 1)
+          _Line(route, routeColor, parts: routeParts, animated: drawLines),
         if (track.length > 1) _Line(track, trackColor, animated: drawLines),
         if (trackEnd.length > 1) _Line(trackEnd, trackColor, animated: false),
         MarkerLayer(
@@ -157,9 +166,15 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
 /// A line on the map. Keeps its layer while the points stay the same, because
 /// flutter_map calculates a new layer from scratch.
 class _Line extends StatefulWidget {
-  const _Line(this.points, this.color, {required this.animated});
+  const _Line(
+    this.points,
+    this.color, {
+    this.parts = const [],
+    required this.animated,
+  });
   final List<LatLng> points;
   final Color color;
+  final List<RoutePart> parts;
   final bool animated;
 
   @override
@@ -187,7 +202,8 @@ class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (!identical(old.points, widget.points)) {
       _draw();
-    } else if (old.color != widget.color) {
+    } else if (old.color != widget.color ||
+        !identical(old.parts, widget.parts)) {
       _layer = null;
     }
   }
@@ -207,6 +223,12 @@ class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
         borderColor: Colors.white,
         borderStrokeWidth: 2,
       ),
+      for (final (part, color) in RoutePart.slice(
+        widget.parts,
+        widget.points,
+        points.length,
+      ))
+        Polyline(points: part, color: color, strokeWidth: 5),
     ],
   );
 

@@ -9,11 +9,13 @@ import '../models.dart';
 import '../services.dart';
 import '../services/health_source.dart';
 import '../services/heart_rate_sensor.dart';
-import 'settings_screen.dart';
+import 'battery_hint.dart';
 import 'chart.dart';
 import 'format.dart';
+import 'health_check_screen.dart';
 import 'motion.dart';
 import 'sensor_sheet.dart';
+import 'settings_screen.dart';
 import 'sleep_screen.dart';
 import 'stat_grid.dart';
 import 'visible_builder.dart';
@@ -45,6 +47,11 @@ class _LiveScreenState extends State<LiveScreen> {
     if (_live.access == HealthAccess.granted) _sleep.load(force: changed);
   }
 
+  Future<void> _refresh() async {
+    await _live.refresh();
+    await _sleep.load(force: true);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -72,7 +79,7 @@ class _LiveScreenState extends State<LiveScreen> {
       actions: const [SettingsButton()],
     ),
     body: RefreshIndicator(
-      onRefresh: _live.refresh,
+      onRefresh: _refresh,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -87,11 +94,13 @@ class _LiveScreenState extends State<LiveScreen> {
           const SizedBox(height: 12),
           VisibleBuilder(
             listenable: _sleep,
-            builder: (_) => _SleepCard(_sleep.last),
+            builder: (_) => _sleep.last == null && _sleep.loaded
+                ? const _NoSleepCard()
+                : _SleepCard(_sleep.last),
           ),
           VisibleBuilder(
             listenable: Listenable.merge([_live, _clock]),
-            builder: (_) => _HealthConnectCard(_live),
+            builder: (_) => _HealthConnectCard(_live, onRefresh: _refresh),
           ),
         ],
       ),
@@ -172,6 +181,8 @@ class _HeartRateCard extends StatelessWidget {
                 label: 'Puls der letzten Stunde',
                 color: ChartColors.heartRate(context),
                 points: history,
+                minSpanX: 300,
+                minSpanY: 20,
                 formatX: (x) => formatTime(
                   DateTime.fromMillisecondsSinceEpoch((x * 1000).round()),
                 ),
@@ -246,6 +257,32 @@ class _SleepCard extends StatelessWidget {
   }
 }
 
+void _openCheck(BuildContext context) => Navigator.of(context)
+    .push(MaterialPageRoute<void>(builder: (_) => const HealthCheckScreen()));
+
+/// Stands in for the last night while Health Connect has none.
+class _NoSleepCard extends StatelessWidget {
+  const _NoSleepCard();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: const Icon(Icons.bedtime_outlined),
+        title: const Text('Noch kein Schlaf'),
+        subtitle: const Text(
+          'Das Armband erkennt ihn, aber Google Health hat ihn noch nicht an '
+          'Health Connect weitergegeben. Tippe hier für die Einrichtung.',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openCheck(context),
+      ),
+    ),
+  );
+}
+
 class _SensorCard extends StatelessWidget {
   const _SensorCard(this.live);
   final LiveController live;
@@ -253,38 +290,68 @@ class _SensorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = live.sensorName;
+    final settings = Services.of(context).settings;
     return Card(
-      child: ListTile(
-        leading: Icon(
-          live.sensorState == SensorState.connected
-              ? Icons.bluetooth_connected
-              : Icons.bluetooth,
-        ),
-        title: Text(name ?? 'Live-Puls über Bluetooth'),
-        subtitle: Text(switch (live.sensorState) {
-          SensorState.off when name == null => 'Kein Sensor verbunden',
-          SensorState.off => 'Nicht verbunden',
-          SensorState.searching => 'Nicht in Reichweite. Die App sucht weiter.',
-          SensorState.connecting => 'Verbindet …',
-          SensorState.connected => 'Verbunden',
-        }),
-        trailing: name == null
-            ? FilledButton(
-                onPressed: () => showSensorSheet(context),
-                child: const Text('Verbinden'),
-              )
-            : TextButton(
-                onPressed: Services.of(context).sensor.forget,
-                child: const Text('Trennen'),
+      child: Column(
+        children: [
+          ListTile(
+            leading: Icon(
+              live.sensorState == SensorState.connected
+                  ? Icons.bluetooth_connected
+                  : Icons.bluetooth,
+            ),
+            title: Text(name ?? 'Live-Puls über Bluetooth'),
+            subtitle: Text(switch (live.sensorState) {
+              SensorState.off when name == null => 'Kein Sensor verbunden',
+              SensorState.off => 'Nicht verbunden',
+              SensorState.searching =>
+                'Nicht in Reichweite. Die App sucht weiter.',
+              SensorState.connecting => 'Verbindet …',
+              SensorState.connected => 'Verbunden',
+            }),
+            trailing: name == null
+                ? FilledButton(
+                    onPressed: () => showSensorSheet(context),
+                    child: const Text('Verbinden'),
+                  )
+                : TextButton(
+                    onPressed: Services.of(context).sensor.forget,
+                    child: const Text('Trennen'),
+                  ),
+          ),
+          if (name != null)
+            ListenableBuilder(
+              listenable: settings,
+              builder: (context, _) => Column(
+                children: [
+                  SwitchListTile(
+                    title: const Text('Auch bei gesperrtem Bildschirm'),
+                    subtitle: const Text(
+                      'Der Puls läuft im Hintergrund weiter und steht in '
+                      'einer Benachrichtigung. Braucht mehr Akku.',
+                    ),
+                    value: settings.backgroundPulse,
+                    onChanged: (on) =>
+                        settings.update((s) => s.backgroundPulse = on),
+                  ),
+                  if (settings.backgroundPulse)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: BatteryHint(),
+                    ),
+                ],
               ),
+            ),
+        ],
       ),
     );
   }
 }
 
 class _HealthConnectCard extends StatelessWidget {
-  const _HealthConnectCard(this.live);
+  const _HealthConnectCard(this.live, {required this.onRefresh});
   final LiveController live;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -307,7 +374,7 @@ class _HealthConnectCard extends StatelessWidget {
                 if (live.access == HealthAccess.granted)
                   IconButton(
                     tooltip: 'Jetzt neu lesen',
-                    onPressed: live.refresh,
+                    onPressed: onRefresh,
                     icon: const Icon(Icons.refresh),
                   ),
               ],
@@ -380,13 +447,15 @@ class _HealthConnectCard extends StatelessWidget {
                         icon: _icon(kind),
                       ),
                 ]),
-                if (live.values.isEmpty)
-                  const Text('Mehr Werte sind noch nicht da.'),
                 if (live.moreToAllow)
                   TextButton(
                     onPressed: live.requestAccess,
                     child: const Text('Weitere Werte freigeben'),
                   ),
+                TextButton(
+                  onPressed: () => _openCheck(context),
+                  child: const Text('Warum fehlen Werte?'),
+                ),
               ],
             },
           ],

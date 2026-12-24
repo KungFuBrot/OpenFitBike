@@ -2,7 +2,7 @@
 
 Android app for cycling and hiking, built with Flutter. It shows live health data, records tours with GPS, guides along routes and evaluates your training. The app's texts are in German.
 
-**Status:** early version. Map, live heart rate and Health Connect access work on a phone with a Fitbit Air. Recording and the heart rate with the screen off are not confirmed there yet.
+**Status:** early version. Map, live heart rate and the values from Health Connect work on a phone with a Fitbit Air. Recording and the heart rate with the screen off are not confirmed there yet.
 
 ## Features
 

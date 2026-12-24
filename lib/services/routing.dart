@@ -162,7 +162,7 @@ class RoutingService {
             headers: _headers,
             body: utf8.encode(await loadProfile()),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 20));
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       if (json['error'] != null) return null;
       return _profile = json['profileid'] as String?;

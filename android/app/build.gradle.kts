@@ -48,6 +48,10 @@ android {
         }
     }
 
+    // Compresses the libraries. That halves the download, which people get from GitHub and not
+    // from the Play Store.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     // Lint also looks at the libraries, and crashes on maplibre_gl without Java 21.
     lint { checkReleaseBuilds = false }
 

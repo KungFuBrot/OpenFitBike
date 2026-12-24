@@ -2,7 +2,7 @@
 /// internet is listed here, so a service can be swapped in one place.
 library;
 
-const appVersion = '1.6.0';
+const appVersion = '1.7.0';
 
 /// Identifies the app to the map and routing services, as their usage
 /// policies ask for.

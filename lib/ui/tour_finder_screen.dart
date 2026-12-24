@@ -314,7 +314,8 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
       identical(way, _opening) && _isSlow
           ? _patience
           : [
-              formatDistance(way.length),
+              // With side trips, and in towns with both sides of a street.
+              '≈ ${formatDistance(way.length)}',
               if (way.isLoop) 'Rundtour',
               if (way.isLongDistance) 'Fernweg',
               if (way.isMountainBike) 'Mountainbike',

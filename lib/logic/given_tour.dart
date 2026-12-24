@@ -6,6 +6,9 @@ import '../data/tour_store.dart' show newId;
 import '../models.dart';
 import 'geo.dart';
 
+/// A line, and the points after which nobody knows the way to the next one.
+typedef TourLine = ({List<LatLng> points, Set<int> gaps});
+
 /// A tour from elsewhere: a GPX file or a signposted way. The app guides along
 /// its line instead of looking for a way of its own.
 class GivenTour {
@@ -17,6 +20,7 @@ class GivenTour {
     this.gaps = const {},
     this.missing = 0,
     this.loose = false,
+    this.back,
   }) : elevations = elevations ?? List.filled(points.length, null);
 
   /// The line of a route that was saved.
@@ -39,6 +43,9 @@ class GivenTour {
   /// Only single places on the way are known, not its line.
   final bool loose;
 
+  /// The line for the other direction, where that is another one.
+  final TourLine? back;
+
   late final double length = lengthOf(points);
   late final bool isLoop = closesLoop(points);
 
@@ -47,6 +54,7 @@ class GivenTour {
     List<double?> elevations,
     Set<int> gaps, {
     Sport? sport,
+    TourLine? back,
   }) => GivenTour(
     name: name,
     sport: sport ?? this.sport,
@@ -55,16 +63,23 @@ class GivenTour {
     gaps: gaps,
     missing: missing,
     loose: loose,
+    back: back,
   );
 
   GivenTour withSport(Sport sport) =>
-      _with(points, elevations, gaps, sport: sport);
+      _with(points, elevations, gaps, sport: sport, back: back);
 
-  GivenTour get reversed => _with(
-    points.reversed.toList(),
-    elevations.reversed.toList(),
-    {for (final g in gaps) points.length - 2 - g},
-  );
+  GivenTour get reversed => switch (back) {
+    final back? => _with(
+      back.points,
+      List.filled(back.points.length, null),
+      back.gaps,
+      back: (points: points, gaps: gaps),
+    ),
+    null => _with(points.reversed.toList(), elevations.reversed.toList(), {
+      for (final g in gaps) points.length - 2 - g,
+    }),
+  };
 
   /// Metres from [position] to the nearest place of the tour.
   double distanceFrom(LatLng position) => _nearest(position).distance;
@@ -164,10 +179,14 @@ double lengthOf(List<LatLng> points) {
 }
 
 /// Whether [line] never leaves [way] by more than a few steps. Checked every
-/// 50 metres.
-bool staysNear(List<LatLng> line, List<LatLng> way) {
+/// 50 metres. To ask several times, simplify the way before and say so.
+bool staysNear(
+  List<LatLng> line,
+  List<LatLng> way, {
+  bool isSimplified = false,
+}) {
   const limit = 35.0;
-  final rough = simplify(way, 3);
+  final rough = isSimplified ? way : simplify(way, 3);
   var last = 0;
   bool near(LatLng p) {
     // Both lead the same way, so the search goes on where it last ended.
@@ -427,127 +446,6 @@ PlannedRoute sliceRoute(PlannedRoute route, int from, int to) {
     ],
     given: route.given,
     grade: route.grade,
-  );
-}
-
-/// Longest hole in a signposted way that a straight line bridges, in metres.
-const _bridge = 500.0;
-
-class _Piece {
-  _Piece(this.points, [Set<int>? gaps]) : gaps = gaps ?? {};
-  final List<LatLng> points;
-  final Set<int> gaps;
-  late final double length = lengthOf(points);
-
-  _Piece get reversed => _Piece(points.reversed.toList(), {
-    for (final g in gaps) points.length - 2 - g,
-  });
-
-  /// This piece and then [next], which begins where this one ends or, with a
-  /// gap, a little farther on.
-  _Piece followedBy(_Piece next) {
-    final joined = points.last == next.points.first;
-    final offset = joined ? points.length - 1 : points.length;
-    return _Piece(
-      [...points, ...next.points.skip(joined ? 1 : 0)],
-      {
-        ...gaps,
-        if (!joined) points.length - 1,
-        for (final g in next.gaps) g + offset,
-      },
-    );
-  }
-}
-
-/// Makes one line of the [ways] that belong to a signposted way. In the map
-/// data they mostly follow one another, but each can point either way, and
-/// some are missing. Null when they are a net and not a single way.
-GivenTour? stitch(
-  List<List<LatLng>> ways, {
-  required String name,
-  required Sport sport,
-}) {
-  final pieces = <_Piece>[];
-  List<LatLng>? line;
-  for (final way in ways) {
-    if (way.length < 2) continue;
-    final last = line;
-    if (last != null) {
-      final back = way.reversed.toList();
-      final whole = pieces.isEmpty && last.first != last.last;
-      if (last.last == way.first) {
-        last.addAll(way.skip(1));
-        continue;
-      }
-      if (last.last == way.last) {
-        last.addAll(back.skip(1));
-        continue;
-      }
-      // Only the very first ways can still be turned around.
-      if (whole && (last.first == way.first || last.first == way.last)) {
-        final turned = last.reversed.toList();
-        line = turned..addAll((last.first == way.first ? way : back).skip(1));
-        continue;
-      }
-      pieces.add(_Piece(last));
-    }
-    line = [...way];
-  }
-  if (line == null) return null;
-  pieces.add(_Piece(line));
-  final total = pieces.fold(0.0, (sum, p) => sum + p.length);
-  final first = pieces.first.points.first;
-
-  // Grow the longest piece at both ends, over touching pieces first.
-  pieces.sort((a, b) => b.length.compareTo(a.length));
-  var main = pieces.removeAt(0);
-  while (pieces.isNotEmpty) {
-    var smallest = double.infinity;
-    var index = -1;
-    late _Piece grown;
-    for (final (i, p) in pieces.indexed) {
-      for (final (gap, join) in [
-        (
-          distanceBetween(main.points.last, p.points.first),
-          () => main.followedBy(p),
-        ),
-        (
-          distanceBetween(main.points.last, p.points.last),
-          () => main.followedBy(p.reversed),
-        ),
-        (
-          distanceBetween(p.points.last, main.points.first),
-          () => p.followedBy(main),
-        ),
-        (
-          distanceBetween(p.points.first, main.points.first),
-          () => p.reversed.followedBy(main),
-        ),
-      ]) {
-        if (gap < smallest && gap <= _bridge && gap < p.length) {
-          smallest = gap;
-          index = i;
-          grown = join();
-        }
-      }
-    }
-    if (index < 0) break;
-    pieces.removeAt(index);
-    main = grown;
-  }
-  if (main.length < total / 2) return null;
-  // The way keeps the direction in which it was entered.
-  final at = main.points.indexOf(first);
-  if (at > main.points.length / 2 && main.points.first != main.points.last) {
-    main = main.reversed;
-  }
-  final missing = pieces.fold(0.0, (sum, p) => sum + p.length);
-  return GivenTour(
-    name: name,
-    sport: sport,
-    points: main.points,
-    gaps: main.gaps,
-    missing: missing,
   );
 }
 

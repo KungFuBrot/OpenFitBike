@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
 import '../logic/given_tour.dart';
+import '../logic/stitch.dart';
 import '../models.dart';
 import 'routing.dart';
 
@@ -79,7 +80,10 @@ class TourFinder {
     final members = elements.isEmpty
         ? const []
         : (elements.first as Map)['members'] as List? ?? const [];
-    final tour = stitch(parseLines(members), name: way.name, sport: way.sport);
+    final parts = parseParts(members);
+    final job = (parts, way.name, way.sport);
+    // The longest ways would hold up the display for a moment.
+    final tour = parts.length > 400 ? await compute(_join, job) : _join(job);
     if (tour == null) {
       throw const RoutingException(
         'Das ist ein Wegenetz und keine einzelne Tour.',
@@ -229,15 +233,32 @@ List<SignedWay> parseWays(List elements, Sport sport) {
   return result..sort((a, b) => a.length.compareTo(b.length));
 }
 
-/// The lines of the main way, without side trips, variants and the way back
-/// where that is another one.
-List<List<LatLng>> parseLines(List members) => [
+GivenTour? _join((List<WayPart>, String, Sport) job) =>
+    stitch(job.$1, name: job.$2, sport: job.$3);
+
+/// The parts of the main way, without side trips and variants. `forward` and
+/// `backward` are parts for one direction only, seen from how they are drawn.
+List<WayPart> parseParts(List members) => [
   for (final m in members.cast<Map<String, dynamic>>())
     if (m['type'] == 'way' &&
-        const {'', 'main', 'forward', 'route'}.contains(m['role'] ?? ''))
-      [
-        for (final p in m['geometry'] as List? ?? const [])
-          if (p != null)
-            LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble()),
-      ],
+        const {
+          '',
+          'main',
+          'route',
+          'forward',
+          'backward',
+        }.contains(m['role'] ?? ''))
+      _part(m['geometry'] as List? ?? const [], m['role'] as String? ?? ''),
 ];
+
+WayPart _part(List geometry, String role) {
+  final points = [
+    for (final p in geometry)
+      if (p != null)
+        LatLng((p['lat'] as num).toDouble(), (p['lon'] as num).toDouble()),
+  ];
+  return (
+    points: role == 'backward' ? points.reversed.toList() : points,
+    oneWay: role == 'forward' || role == 'backward',
+  );
+}

@@ -13,6 +13,7 @@ import 'package:openfitbike/controllers/navigation_controller.dart';
 import 'package:openfitbike/data/tour_files.dart';
 import 'package:openfitbike/logic/geo.dart';
 import 'package:openfitbike/logic/given_tour.dart';
+import 'package:openfitbike/logic/stitch.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/services/tour_finder.dart';
@@ -111,8 +112,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Stitching a signposted way', () {
-    GivenTour? join(List<List<LatLng>> ways) =>
-        stitch(ways, name: 'Weg', sport: Sport.hiking);
+    GivenTour? join(
+      List<List<LatLng>> ways, {
+      List<List<LatLng>> oneWay = const [],
+    }) => stitch(
+      [
+        for (final w in ways) (points: w, oneWay: false),
+        for (final w in oneWay) (points: w, oneWay: true),
+      ],
+      name: 'Weg',
+      sport: Sport.hiking,
+    );
 
     test('turns its parts around', () {
       final (a, b, c, d) = (metres(0), metres(500), metres(900), metres(1500));
@@ -159,6 +169,77 @@ void main() {
       expect(tour.reversed.points.first, metres(4000));
     });
 
+    test('keeps each direction on its own side of the street', () {
+      final (a, b, c, d) = (metres(0), metres(500), metres(900), metres(1500));
+      final (there, back) = (metres(700, 80), metres(700, -80));
+      final tour = join(
+        [
+          [c, d],
+          [a, b],
+        ],
+        oneWay: [
+          [c, back, b],
+          [b, there, c],
+        ],
+      )!;
+      final (onward, reversed) = tour.points.first == a
+          ? (tour, tour.reversed)
+          : (tour.reversed, tour);
+      expect(onward.points, [a, b, there, c, d]);
+      expect(reversed.points, [d, c, back, b, a]);
+      expect(tour.reversed.reversed.points, tour.points);
+      expect(
+        tour.withSport(Sport.cycling).reversed.points,
+        tour.reversed.points,
+      );
+      expect(tour.missing, 0);
+    });
+
+    test('closes a loop with a one-way street', () {
+      final (a, b, c, d) = (
+        metres(0),
+        metres(1000),
+        metres(1000, 1000),
+        metres(0, 1000),
+      );
+      final tour = join(
+        [
+          [c, d],
+          [a, b],
+          [d, a],
+        ],
+        oneWay: [
+          [b, metres(1010, 500), c],
+          [c, metres(990, 500), b],
+        ],
+      )!;
+      expect(tour.isLoop, isTrue);
+      expect(tour.length, closeTo(4000, 20));
+      expect(tour.points.first, tour.points.last);
+      expect(tour.missing, 0, reason: 'the other side of the same street');
+    });
+
+    test('reads the roles of its parts', () {
+      Map<String, Object?> member(String role, [String type = 'way']) => {
+        'type': type,
+        'role': role,
+        'geometry': [
+          {'lat': 52, 'lon': 13},
+          null,
+          {'lat': 53, 'lon': 13},
+        ],
+      };
+      final parts = parseParts([
+        member(''),
+        member('forward'),
+        member('backward'),
+        member('alternative'),
+        member('', 'node'),
+      ]);
+      expect([for (final p in parts) p.oneWay], [false, true, true]);
+      expect([for (final p in parts) p.points.first.latitude], [52, 52, 53]);
+    });
+
     test('knows a net from a way', () {
       expect(
         join([
@@ -174,7 +255,10 @@ void main() {
       final json = jsonDecode(
         File('test/fixtures/overpass_way.json').readAsStringSync(),
       ) as Map;
-      final lines = parseLines(json['elements'][0]['members'] as List);
+      final lines = [
+        for (final p in parseParts(json['elements'][0]['members'] as List))
+          p.points,
+      ];
       final tour = join(lines)!;
       final total = lines.fold(0.0, (sum, l) => sum + lengthOf(l));
       expect(lines.length, 17);

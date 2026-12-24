@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openfitbike/app.dart';
 import 'package:openfitbike/controllers/user_settings.dart';
 import 'package:openfitbike/data/memory_store.dart';
-import 'package:openfitbike/logic/given_tour.dart';
+import 'package:openfitbike/logic/stitch.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/routing.dart';
@@ -38,7 +38,7 @@ void main() {
     final list = File('test/fixtures/overpass_list.json').readAsStringSync();
     final way = File('test/fixtures/overpass_way.json').readAsStringSync();
     final line = stitch(
-      parseLines(jsonDecode(way)['elements'][0]['members'] as List),
+      parseParts(jsonDecode(way)['elements'][0]['members'] as List),
       name: '',
       sport: Sport.hiking,
     )!.points;

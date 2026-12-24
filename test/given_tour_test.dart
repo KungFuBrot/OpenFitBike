@@ -364,24 +364,34 @@ void main() {
       ]);
     });
 
-    testWidgets('are asked for again when a request hangs', (tester) async {
-      var asked = 0;
-      List<SignedWay>? ways;
-      unawaited(
-        TourFinder(
-          client: MockClient(
-            (_) => ++asked == 1
-                ? Completer<http.Response>().future
-                : Future.value(answer(list)),
-          ),
-        ).near(metres(0), Sport.hiking, radius: 1).then((w) => ways = w),
-      );
-      await tester.pump(const Duration(seconds: 7));
-      expect((asked, ways), (1, null));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(asked, 2);
-      expect(ways, isNotEmpty);
+    testWidgets('come with the first answer when a server lets requests wait', (
+      tester,
+    ) async {
+      for (final late in [0, 1]) {
+        final waiting = [
+          for (var i = 0; i < 6; i++) Completer<http.Response>(),
+        ];
+        var asked = 0;
+        List<SignedWay>? ways;
+        unawaited(
+          TourFinder(client: MockClient((_) => waiting[asked++].future))
+              .near(metres(0), Sport.hiking, radius: 1)
+              .then((w) => ways = w),
+        );
+        await tester.pump(const Duration(seconds: 7));
+        expect(asked, 1);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect((asked, ways), (2, null), reason: 'the first one still waits');
+        waiting[late].complete(answer(list));
+        await tester.pump();
+        await tester.pump();
+        expect(ways, isNotEmpty);
+        for (final w in waiting.where((w) => !w.isCompleted)) {
+          w.complete(http.Response('', 504));
+        }
+        await tester.pump(const Duration(seconds: 65));
+      }
     });
 
     test('explain what is wrong', () async {

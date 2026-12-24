@@ -93,51 +93,57 @@ class TourFinder {
       ? <String, String>{}
       : {'User-Agent': userAgent};
 
-  /// Pauses before each attempt and seconds to wait for its answer. A busy
-  /// server asks to try again, with a longer pause each time. Some requests
-  /// wait in its queue for up to 50 seconds while the next one is answered at
-  /// once, so the first ones get little time. In between the second server gets
-  /// its chance.
+  /// Pauses before each attempt. A busy server asks to try again, with a
+  /// longer pause each time. In between the second server gets its chance.
   static final _attempts = [
-    (0, 8, overpassUrls.first),
-    (1, 8, overpassUrls.first),
-    (1, 10, overpassUrls.last),
-    (2, 10, overpassUrls.first),
-    (2, 10, overpassUrls.last),
-    (4, 55, overpassUrls.first),
+    (0, overpassUrls.first),
+    (1, overpassUrls.first),
+    (1, overpassUrls.last),
+    (2, overpassUrls.first),
+    (2, overpassUrls.last),
+    (4, overpassUrls.first),
   ];
+
+  /// A server refuses at once, or it lets the request wait for up to a minute.
+  /// Then the next attempt starts next to it, and the first answer wins.
+  static const _patience = Duration(seconds: 8);
 
   Future<List> _ask(String query) async {
     if (_answers[query] case final known?) return known;
+    final answer = Completer<List>();
+    final answered = answer.future.then<void>((_) {});
+    final running = <Future<void>>[];
     var offline = 0;
-    for (final (pauses, seconds, url) in _attempts) {
-      if (pauses > 0) await Future<void>.delayed(retryPause * pauses);
+
+    Future<void> attempt(Uri url) async {
       try {
-        final response = await _client
-            .post(
-              url,
-              headers: _headers,
-              // Requests with small limits are served earlier.
-              body: {'data': '[out:json][timeout:15][maxsize:67108864];$query'},
-            )
-            .timeout(Duration(seconds: seconds));
-        offline = 0;
-        if (response.statusCode != 200) continue;
-        final json =
-            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-        // Too much work is reported here, with status 200 and half a result.
-        if (json['remark'] != null) continue;
-        final elements = json['elements'] as List;
-        if (_answers.length >= 20) _answers.remove(_answers.keys.first);
-        return _answers[query] = elements;
+        final elements = await _post(url, query);
+        if (elements != null && !answer.isCompleted) answer.complete(elements);
       } on TimeoutException {
-        offline = 0;
+        return;
       } on FormatException {
-        offline = 0;
+        return;
       } on Exception {
-        // Not worth more attempts when there is no internet.
-        if (++offline == 2) break;
+        offline++;
       }
+    }
+
+    for (final (pauses, url) in _attempts) {
+      if (pauses > 0) {
+        await answered.timeout(retryPause * pauses, onTimeout: () {});
+      }
+      if (answer.isCompleted) break;
+      final next = attempt(url);
+      running.add(next);
+      await Future.any<void>([next, answered])
+          .timeout(_patience, onTimeout: () {});
+      // Not worth more attempts when there is no internet.
+      if (answer.isCompleted || offline == 2) break;
+    }
+    await Future.any([answer.future, Future.wait(running)]);
+    if (answer.isCompleted) {
+      if (_answers.length >= 20) _answers.remove(_answers.keys.first);
+      return _answers[query] = await answer.future;
     }
     throw RoutingException(
       offline == 2
@@ -145,6 +151,23 @@ class TourFinder {
           : 'Der Dienst für Touren ist gerade überlastet. '
                 'Bitte versuche es gleich noch einmal.',
     );
+  }
+
+  /// Null when the server has no time.
+  Future<List?> _post(Uri url, String query) async {
+    final response = await _client
+        .post(
+          url,
+          headers: _headers,
+          // Requests with small limits are served earlier.
+          body: {'data': '[out:json][timeout:15][maxsize:67108864];$query'},
+        )
+        .timeout(const Duration(seconds: 65));
+    if (response.statusCode != 200) return null;
+    final json =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    // Too much work is reported here, with status 200 and half a result.
+    return json['remark'] == null ? json['elements'] as List : null;
   }
 }
 

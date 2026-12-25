@@ -25,6 +25,8 @@
 
 **Two sources for the heart rate.** The app of a tracker writes to Health Connect only after a sync, and Google documents no schedule for that. So Health Connect cannot be the live source. A Fitbit can share its heart rate over the standard Bluetooth heart rate profile ([Google's guide](https://support.google.com/googlehealth/answer/14236705)), and the app uses that. In a tour the Bluetooth values win, and Health Connect fills the gaps.
 
+**A tracker that nobody wears.** Bluetooth has a bit for skin contact, but a sensor need not support it. Without contact, some send zeros and some nothing at all. So after ten seconds without a heart rate the state becomes `notWorn` when the sensor says so, and otherwise `noPulse`, which the app words as a guess. A silent sensor is connected anew now and then, and the state stays as it is meanwhile. What a Fitbit Air sends is not known: neither Google's help nor the forum tells (searched on 2026-12-25). A sensor that goes on sending made-up values cannot be noticed. Health Connect does not tell whether a tracker is worn, so there the live page only says that the last heart rate is more than two hours old.
+
 **Late data.** The app reads Health Connect for the time of a tour when it ends, at every app start for tours of the last two days, and on request. A later read never removes data that is already saved.
 
 **Read only.** The app writes nothing into Health Connect.

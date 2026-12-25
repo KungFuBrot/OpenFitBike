@@ -131,12 +131,15 @@ class _HeartRateCard extends StatelessWidget {
     final heart = live.heartRate;
     final history = live.heartChart;
     final age = heart == null ? null : DateTime.now().difference(heart.time);
-    final isLive = age != null && age <= LiveController.live;
+    // The last value would look as if it still counted.
+    final isIdle = live.sensorState.isIdle;
+    final isLive = !isIdle && age != null && age <= LiveController.live;
     final maximum = Services.of(context).settings.maxHeartRate;
-    final color = heart == null
+    final color = heart == null || isIdle
         ? theme.colorScheme.outline
         : heartColor(heart.value, maximum);
     final hrv = live.liveHrv;
+    final gap = _heartGap(live);
     return AnimatedContainer(
       duration: motion(context, 800),
       clipBehavior: Clip.antiAlias,
@@ -173,7 +176,7 @@ class _HeartRateCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 16),
                     Text(
-                      heart == null ? '–' : '${heart.value.round()}',
+                      heart == null || isIdle ? '–' : '${heart.value.round()}',
                       style: theme.textTheme.displayLarge,
                     ),
                     const SizedBox(width: 8),
@@ -182,25 +185,27 @@ class _HeartRateCard extends StatelessWidget {
                     _SensorButton(live),
                   ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(switch ((heart, isLive)) {
-                    (null, _) => tr('Noch kein Puls.', 'No heart rate yet.'),
-                    (_, false) => tr(
-                      'Gemessen ${formatAge(age!)}',
-                      'Measured ${formatAge(age)}',
-                    ),
-                    (final heart?, true) when maximum != null => tr(
-                      '${HeartZone.of(heart.value, maximum).title}, '
-                          '${(100 * heart.value / maximum).round()} % vom '
-                          'Maximalpuls',
-                      '${HeartZone.of(heart.value, maximum).title}, '
-                          '${(100 * heart.value / maximum).round()}% of the maximum heart '
-                          'rate',
-                    ),
-                    _ => 'Live',
-                  }),
-                ),
+                if (!isIdle)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(switch ((heart, isLive)) {
+                      (null, _) => tr('Noch kein Puls.', 'No heart rate yet.'),
+                      (_, false) => tr(
+                        'Gemessen ${formatAge(age!)}',
+                        'Measured ${formatAge(age)}',
+                      ),
+                      (final heart?, true) when maximum != null => tr(
+                        '${HeartZone.of(heart.value, maximum).title}, '
+                            '${(100 * heart.value / maximum).round()} % vom '
+                            'Maximalpuls',
+                        '${HeartZone.of(heart.value, maximum).title}, '
+                            '${(100 * heart.value / maximum).round()}% of the maximum heart '
+                            'rate',
+                      ),
+                      _ => 'Live',
+                    }),
+                  ),
+                if (gap != null) _Gap(gap),
                 if (live.sensorName == null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -254,6 +259,52 @@ class _HeartRateCard extends StatelessWidget {
   }
 }
 
+/// Why there is no current heart rate although there is a tracker. Null while
+/// all is well.
+String? _heartGap(LiveController live) => switch (live.sensorState) {
+  SensorState.notWorn => tr(
+    'Dein Tracker ist verbunden, wird aber nicht getragen.',
+    'Your tracker is connected, but it is not being worn.',
+  ),
+  SensorState.noPulse => tr(
+    'Dein Tracker ist verbunden, misst aber keinen Puls. Wahrscheinlich '
+        'trägst du ihn nicht, oder er sitzt zu locker.',
+    'Your tracker is connected, but it finds no pulse. Most likely you are not '
+        'wearing it, or it sits too loosely.',
+  ),
+  SensorState.searching => tr(
+    'Dein Tracker ist nicht erreichbar. Vielleicht ist er zu weit weg oder '
+        'wird nicht getragen.',
+    'Your tracker cannot be reached. Maybe it is too far away or not being '
+        'worn.',
+  ),
+  _ when live.isOverdue => tr(
+    'Seitdem kam kein Puls. Der Tracker wird nicht getragen, oder er hat noch '
+        'nicht synchronisiert.',
+    'No heart rate has come in since. The tracker is not being worn, or it has '
+        'not synced yet.',
+  ),
+  _ => null,
+};
+
+/// Tells on the card of the heart rate why there is none.
+class _Gap extends StatelessWidget {
+  const _Gap(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8, right: 8),
+    child: Row(
+      spacing: 12,
+      children: [
+        const Icon(Icons.watch_off_outlined),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
+}
+
 /// Shows by its icon whether the sensor is connected. Everything else about it
 /// is in the sheet behind.
 class _SensorButton extends StatelessWidget {
@@ -264,7 +315,7 @@ class _SensorButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (live.sensorName == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    final connected = live.sensorState == SensorState.connected;
+    final connected = live.sensorState.isLinked;
     return IconButton(
       tooltip: tr(
         'Pulssensor: ${sensorStateLabel(live.sensorState)}',
@@ -521,7 +572,28 @@ class _NoTrackerCard extends StatelessWidget {
         ),
       ),
     };
+    // A sensor is a tracker too, so then only the other values are missing.
     final hasHeart = live.sensorName != null || live.heartRate != null;
+    final (icon, title, reason) = hasHeart
+        ? (
+            Icons.visibility_off_outlined,
+            tr('Weitere Werte sind ausgeblendet', 'Other values are hidden'),
+            tr(
+              'Schlaf, Erholung und Schritte kommen über Health Connect.',
+              'Sleep, recovery and steps come through Health Connect.',
+            ),
+          )
+        : (
+            Icons.watch_off_outlined,
+            tr(
+              'Kein Fitness-Tracker verbunden',
+              'No fitness tracker connected',
+            ),
+            tr(
+              'Gesundheitsdaten sind deshalb ausgeblendet.',
+              'That is why health data is hidden.',
+            ),
+          );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -532,25 +604,13 @@ class _NoTrackerCard extends StatelessWidget {
             Row(
               spacing: 12,
               children: [
-                Icon(
-                  Icons.watch_off_outlined,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                Icon(icon, color: theme.colorScheme.onSurfaceVariant),
                 Expanded(
-                  child: Text(
-                    tr(
-                      'Kein Fitness-Tracker verbunden',
-                      'No fitness tracker connected',
-                    ),
-                    style: theme.textTheme.titleMedium,
-                  ),
+                  child: Text(title, style: theme.textTheme.titleMedium),
                 ),
               ],
             ),
-            Text(
-              '${hasHeart ? tr('Schlaf, Erholung und Schritte sind deshalb ausgeblendet.', 'That is why sleep, recovery and steps are hidden.') : tr('Gesundheitsdaten sind deshalb ausgeblendet.', 'That is why health data is hidden.')} '
-              '$text',
-            ),
+            Text('$reason $text'),
             Wrap(
               spacing: 12,
               runSpacing: 8,

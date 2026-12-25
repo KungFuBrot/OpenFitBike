@@ -34,7 +34,7 @@ Future<void> openFocus(BuildContext context) =>
 /// The heart rate for the way, null when it is not live.
 int? liveHeartRate(LiveController live) {
   final heart = live.heartRate;
-  if (heart == null) return null;
+  if (heart == null || live.sensorState.isIdle) return null;
   final age = DateTime.now().difference(heart.time);
   return age <= LiveController.live ? heart.value.round() : null;
 }
@@ -567,9 +567,12 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                 : HeartZone.of(heart, maximum).title)
           : live.sensorName == null
           ? tr('Pulssensor verbinden', 'Connect heart rate sensor')
-          : live.sensorState == SensorState.connected
-          ? tr('Puls', 'Heart rate')
-          : tr('Sensor wird gesucht', 'Looking for the sensor'),
+          : switch (live.sensorState) {
+              SensorState.connected => tr('Puls', 'Heart rate'),
+              SensorState.notWorn => tr('Nicht getragen', 'Not being worn'),
+              SensorState.noPulse => tr('Kein Puls messbar', 'No pulse found'),
+              _ => tr('Sensor wird gesucht', 'Looking for the sensor'),
+            },
       onTap: () => showSensorSheet(context),
     );
   }

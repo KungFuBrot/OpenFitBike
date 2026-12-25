@@ -42,7 +42,7 @@ Any tracker works. Health data takes two ways into the app, and you can use one 
 
 For a Fitbit, both are in Google Health under Connections: your device → Share heart rate, and Partner apps → Sync your favorite health apps → Set up. Tested with a Fitbit Air only.
 
-**No tracker connected?** The live page says so and hides the health data.
+**No tracker connected?** The live page says so and hides the health data. It also tells when the tracker is connected but not being worn, as far as the tracker lets on.
 
 **Values missing?** Tap "Health Connect" in the settings. It shows what is there of each kind, and which device it comes from. Google Health does not pass on oxygen, active calories and blood pressure.
 

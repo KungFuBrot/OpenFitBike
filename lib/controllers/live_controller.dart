@@ -65,7 +65,22 @@ class LiveController extends ChangeNotifier {
   /// A heart rate younger than this counts as live.
   static const live = Duration(seconds: 15);
 
+  /// Without a sensor, a heart rate older than this is worth a word: the apps of
+  /// trackers usually sync more often.
+  static const _overdue = Duration(hours: 2);
+
   SensorState get sensorState => _sensor.state;
+
+  /// Whether the tracker passes its heart rate on over Health Connect, but the
+  /// last one is old. Nobody wears it, or it has not synced: Health Connect
+  /// does not tell which.
+  bool get isOverdue =>
+      connected &&
+      sensorName == null &&
+      switch (heartRate) {
+        final heart? => DateTime.now().difference(heart.time) >= _overdue,
+        null => false,
+      };
   String? get sensorName => _sensor.name;
 
   List<ChartPoint> _chart = const [];

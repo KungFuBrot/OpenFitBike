@@ -113,10 +113,7 @@ class SettingsScreen extends StatelessWidget {
                         title: const Text('Health Connect'),
                         subtitle: Text(
                           !live.connected
-                              ? tr(
-                                  'Kein Fitness-Tracker verbunden',
-                                  'No fitness tracker connected',
-                                )
+                              ? tr('Nicht verbunden', 'Not connected')
                               : live.tracker?.text ??
                                     tr('Verbunden', 'Connected'),
                         ),

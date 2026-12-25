@@ -15,6 +15,7 @@ import 'package:openfitbike/logic/route_profile.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/health_source.dart';
+import 'package:openfitbike/services/heart_rate_sensor.dart';
 import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/ui/chart.dart';
 import 'package:openfitbike/ui/classic_map.dart';
@@ -528,6 +529,67 @@ void main() {
         await tester.runAsync(pumpEventQueue);
       }
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a tracker that nobody wears', (tester) async {
+      health.state = HealthAccess.notGranted;
+      await show(tester);
+      final sensor = services.sensor as FakeSensor..name = 'Band';
+      Future<void> sensorIs(SensorState state) async {
+        sensor.stateController.add(sensor.state = state);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      sensor.controller.add(heart(0, 72).copyAt(DateTime.now()));
+      await sensorIs(SensorState.connected);
+      expect(find.text('72'), findsOneWidget);
+      expect(find.byIcon(Icons.watch_off_outlined), findsNothing);
+      expect(find.text('Weitere Werte sind ausgeblendet'), findsOneWidget);
+      expect(find.text('Kein Fitness-Tracker verbunden'), findsNothing);
+
+      await sensorIs(SensorState.notWorn);
+      expect(find.textContaining('wird aber nicht getragen'), findsOneWidget);
+      // The last value would look as if it still counted.
+      expect(find.text('72'), findsNothing);
+      await sensorIs(SensorState.noPulse);
+      expect(find.textContaining('misst aber keinen Puls'), findsOneWidget);
+
+      await services.recorder.start(name: 'Hügel');
+      openFocus(tester.element(find.byType(Scaffold).first)).ignore();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Kein Puls messbar'), findsOneWidget);
+      await sensorIs(SensorState.notWorn);
+      expect(find.text('Nicht getragen'), findsOneWidget);
+      expect(find.text('72'), findsNothing);
+      services.live.pause();
+      services.recorder.discard().ignore();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+        await tester.runAsync(pumpEventQueue);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an old heart rate from Health Connect', (tester) async {
+      HealthSample measured(Duration ago) => HealthSample(
+        kind: HealthKind.heartRate,
+        time: DateTime.now().subtract(ago),
+        value: 64,
+        source: 'com.a',
+      );
+      health.samples = [measured(const Duration(minutes: 40))];
+      await show(tester);
+      expect(find.text('64'), findsOneWidget);
+      expect(find.textContaining('nicht getragen'), findsNothing);
+
+      health.samples = [measured(const Duration(hours: 5))];
+      await services.live.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Gemessen vor 5 h'), findsOneWidget);
+      expect(find.textContaining('nicht getragen'), findsOneWidget);
+      services.live.pause();
     });
 
     testWidgets('no health values without the connection', (tester) async {

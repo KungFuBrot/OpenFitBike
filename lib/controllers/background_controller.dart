@@ -95,9 +95,21 @@ class BackgroundController extends ChangeNotifier {
         now.difference(_textTime!) >= _textEvery;
     if (!due) return;
     _textState = state;
-    final text = state == SensorState.connected && _bpm != null
-        ? tr('Puls $_bpm bpm', 'Heart rate $_bpm bpm')
-        : tr('Sucht den Pulssensor …', 'Looking for the heart rate sensor …');
+    final text = switch (state) {
+      SensorState.connected when _bpm != null => tr(
+        'Puls $_bpm bpm',
+        'Heart rate $_bpm bpm',
+      ),
+      SensorState.notWorn => tr(
+        'Der Tracker wird nicht getragen',
+        'The tracker is not being worn',
+      ),
+      SensorState.noPulse => tr(
+        'Kein Puls. Trägst du den Tracker?',
+        'No heart rate. Are you wearing the tracker?',
+      ),
+      _ => tr('Sucht den Pulssensor …', 'Looking for the heart rate sensor …'),
+    };
     _textTime = now;
     if (text != _text) _show(text);
   }

@@ -14,7 +14,15 @@ String sensorStateLabel(SensorState state) => switch (state) {
     'out of reach, the app keeps looking',
   ),
   SensorState.connecting => tr('verbindet …', 'connecting …'),
-  SensorState.connected => 'verbunden',
+  SensorState.connected => tr('verbunden', 'connected'),
+  SensorState.notWorn => tr(
+    'verbunden, wird aber nicht getragen',
+    'connected, but not being worn',
+  ),
+  SensorState.noPulse => tr(
+    'verbunden, misst aber keinen Puls',
+    'connected, but finds no pulse',
+  ),
 };
 
 /// The connected sensor with its options, or the search for one.

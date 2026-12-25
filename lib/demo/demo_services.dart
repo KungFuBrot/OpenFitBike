@@ -65,6 +65,8 @@ class DemoSensor implements HeartRateSensor {
 
   void _set(SensorState s) => _states.add(state = s);
 
+  static const _onTheTable = 'demo-not-worn';
+
   @override
   Future<void> restore() async {}
   @override
@@ -74,7 +76,13 @@ class DemoSensor implements HeartRateSensor {
   Stream<List<FoundSensor>> search() async* {
     yield const [];
     await Future<void>.delayed(const Duration(milliseconds: 800));
-    yield [FoundSensor('demo', tr('Pulsgurt (Demo)', 'Chest strap (demo)'))];
+    yield [
+      FoundSensor('demo', tr('Pulsgurt (Demo)', 'Chest strap (demo)')),
+      FoundSensor(
+        _onTheTable,
+        tr('Armband, nicht getragen (Demo)', 'Band, not worn (demo)'),
+      ),
+    ];
   }
 
   @override
@@ -82,8 +90,9 @@ class DemoSensor implements HeartRateSensor {
     name = sensor.name;
     _set(SensorState.connecting);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    _set(SensorState.connected);
     _timer?.cancel();
+    if (sensor.id == _onTheTable) return _set(SensorState.notWorn);
+    _set(SensorState.connected);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       final now = DateTime.now();
       _samples.add(

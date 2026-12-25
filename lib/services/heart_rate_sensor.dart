@@ -8,7 +8,23 @@ import 'package:universal_ble/universal_ble.dart';
 import '../language.dart';
 import '../models.dart';
 
-enum SensorState { off, searching, connecting, connected }
+enum SensorState {
+  off,
+  searching,
+  connecting,
+  connected,
+
+  /// Connected, but it reports that it does not touch the skin.
+  notWorn,
+
+  /// Connected, but no heart rate comes. Most likely nobody wears it.
+  noPulse;
+
+  bool get isLinked => this == connected || isIdle;
+
+  /// Linked, but not measuring anybody.
+  bool get isIdle => this == notWorn || this == noPulse;
+}
 
 class FoundSensor {
   const FoundSensor(this.id, this.name);
@@ -60,6 +76,11 @@ int? parseHeartRate(Uint8List data) {
   return bpm < 25 || bpm > 250 ? null : bpm;
 }
 
+/// Whether the sensor touches the skin. Null when it cannot tell, which is
+/// allowed and says nothing.
+bool? parseContact(Uint8List data) =>
+    data.isEmpty || data[0] & 0x04 == 0 ? null : data[0] & 0x02 != 0;
+
 /// Reads the times between heartbeats out of a Heart Rate Measurement packet,
 /// in milliseconds. Many sensors do not send them.
 List<int> parseBeats(Uint8List data) {
@@ -91,6 +112,10 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
   /// Without a packet for this long the link counts as dead.
   static const _silence = Duration(seconds: 20);
 
+  /// Without a heart rate for this long nobody seems to wear the sensor. During
+  /// sport it can lose the skin for a moment.
+  static const _patience = Duration(seconds: 10);
+
   final _states = StreamController<SensorState>.broadcast();
   final _samples = StreamController<HealthSample>.broadcast();
   final _beats = StreamController<List<int>>.broadcast();
@@ -99,6 +124,9 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
 
   /// Goes up whenever another sensor is chosen, which ends older loops.
   int _generation = 0;
+
+  /// Whether a heart rate came over the current link.
+  bool _hadPulse = false;
 
   /// Ends the pause between two tries.
   Completer<void>? _pause;
@@ -312,8 +340,12 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     var wait = _retryPause;
     while (current()) {
       var sensor = _chosen!;
+      var fellSilent = false;
+      _hadPulse = false;
       try {
-        _set(SensorState.connecting);
+        // Some sensors send nothing while nobody wears them. Then the app looks
+        // after them now and then, and the state stays what it is.
+        if (!_state.isIdle) _set(SensorState.connecting);
         try {
           await UniversalBle.connect(
             sensor.id,
@@ -343,14 +375,14 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
           await prefs.setString(_idKey, sensor.id);
         }
         if (!current()) return;
-        await _receive(sensor, current);
+        fellSilent = await _receive(sensor, current);
       } catch (_) {
         // Out of range, sharing switched off or Bluetooth off. Try again.
       }
       if (!current()) return;
-      if (_state == SensorState.connected) wait = _retryPause;
+      if (_hadPulse) wait = _retryPause;
       await _disconnect(sensor.id);
-      _set(SensorState.searching);
+      if (!fellSilent) _set(SensorState.searching);
       final pause = _pause = Completer<void>();
       final timer = Timer(wait, hurry);
       final started = DateTime.now();
@@ -363,29 +395,49 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     }
   }
 
-  /// Passes on heart rate packets until the link breaks.
-  Future<void> _receive(FoundSensor sensor, bool Function() current) async {
-    final lost = Completer<void>();
-    void lose() {
-      if (!lost.isCompleted) lost.complete();
+  /// Passes on heart rate packets until the link breaks. Returns whether the
+  /// sensor has only fallen silent.
+  Future<bool> _receive(FoundSensor sensor, bool Function() current) async {
+    final end = Completer<bool>();
+    void finish({required bool silent}) {
+      if (!end.isCompleted) end.complete(silent);
     }
 
     Timer? silence;
     void expectPacket() {
       silence?.cancel();
-      silence = Timer(_silence, lose);
+      silence = Timer(_silence, () => finish(silent: true));
+    }
+
+    bool? contact;
+    void rest() {
+      if (!current()) return;
+      _set(contact == false ? SensorState.notWorn : SensorState.noPulse);
+    }
+
+    Timer? pulse;
+    void expectPulse() {
+      pulse?.cancel();
+      pulse = Timer(_patience, rest);
     }
 
     final connection = UniversalBle.connectionStream(sensor.id).listen((on) {
-      if (!on) lose();
+      if (!on) finish(silent: false);
     });
     final values =
         UniversalBle.characteristicValueStream(sensor.id, _measurement).listen((
           data,
         ) {
           expectPacket();
+          if (!current()) return;
+          contact = parseContact(data);
           final bpm = parseHeartRate(data);
-          if (bpm == null || !current()) return;
+          if (bpm == null) {
+            if (_state.isIdle) rest();
+            return;
+          }
+          expectPulse();
+          _hadPulse = true;
           _set(SensorState.connected);
           final beats = parseBeats(data);
           if (beats.isNotEmpty) _beats.add(beats);
@@ -408,9 +460,11 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
         timeout: const Duration(seconds: 45),
       );
       expectPacket();
-      await lost.future;
+      if (!_hadPulse) expectPulse();
+      return await end.future;
     } finally {
       silence?.cancel();
+      pulse?.cancel();
       await connection.cancel();
       await values.cancel();
     }

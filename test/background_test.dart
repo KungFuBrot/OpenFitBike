@@ -113,6 +113,21 @@ void main() {
       expect(phone.calls, ['alive false', 'pulse null']);
     });
 
+    test('the notification tells when nobody wears the sensor', () async {
+      sensorIs(SensorState.connected);
+      sensor.controller.add(pulse(72));
+      await pumpEventQueue();
+      sensorIs(SensorState.notWorn);
+      await pumpEventQueue();
+      expect(phone.calls.last, 'pulse Der Tracker wird nicht getragen');
+      sensorIs(SensorState.noPulse);
+      await pumpEventQueue();
+      expect(phone.calls.last, 'pulse Kein Puls. Trägst du den Tracker?');
+      sensorIs(SensorState.connected);
+      await pumpEventQueue();
+      expect(phone.calls.last, 'pulse Puls 72 bpm');
+    });
+
     test('a sensor found with the screen off waits for the screen', () async {
       background.setVisible(false);
       sensorIs(SensorState.connected);

@@ -19,6 +19,7 @@ import 'ride_screen.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_finder_screen.dart';
+import 'tour_info_screen.dart';
 import 'way_bar.dart';
 
 /// Plans a bike route from start to destination.
@@ -616,10 +617,25 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                 : 'Beginnt ${formatDistance(away)} entfernt. '
                       'Die Navigation führt dich hin.',
           ),
-          trailing: IconButton(
-            tooltip: 'Tour schließen',
-            onPressed: _closeGiven,
-            icon: const Icon(Icons.close),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (given.facts != null)
+                IconButton(
+                  tooltip: 'Infos und Bilder',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TourInfoScreen(tour: given),
+                    ),
+                  ),
+                  icon: const Icon(Icons.photo_library_outlined),
+                ),
+              IconButton(
+                tooltip: 'Tour schließen',
+                onPressed: _closeGiven,
+                icon: const Icon(Icons.close),
+              ),
+            ],
           ),
         ),
         SingleChildScrollView(

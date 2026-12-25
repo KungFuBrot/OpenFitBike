@@ -22,6 +22,7 @@ class GivenTour {
     this.missing = 0,
     this.loose = false,
     this.back,
+    this.facts,
   }) : elevations = elevations ?? List.filled(points.length, null);
 
   /// The line of a route that was saved.
@@ -31,6 +32,7 @@ class GivenTour {
         sport: route.sport,
         points: route.points,
         elevations: route.heights.isEmpty ? null : route.heights,
+        facts: route.facts,
       );
 
   /// The way of a finished tour, to do it again. Null when it is too short to
@@ -92,6 +94,9 @@ class GivenTour {
   /// The line for the other direction, where that is another one.
   final TourLine? back;
 
+  /// Of a signposted way.
+  final WayFacts? facts;
+
   late final double length = lengthOf(points);
   late final bool isLoop = closesLoop(points);
 
@@ -101,6 +106,7 @@ class GivenTour {
     Set<int> gaps, {
     Sport? sport,
     TourLine? back,
+    WayFacts? facts,
   }) => GivenTour(
     name: name,
     sport: sport ?? this.sport,
@@ -110,10 +116,14 @@ class GivenTour {
     missing: missing,
     loose: loose,
     back: back,
+    facts: facts ?? this.facts,
   );
 
   GivenTour withSport(Sport sport) =>
       _with(points, elevations, gaps, sport: sport, back: back);
+
+  GivenTour withFacts(WayFacts facts) =>
+      _with(points, elevations, gaps, back: back, facts: facts);
 
   GivenTour get reversed => switch (back) {
     final back? => _with(
@@ -377,6 +387,7 @@ PlannedRoute plainRoute(GivenTour tour, {String? id}) {
     busyShare: 0,
     preferPaths: true,
     given: true,
+    facts: tour.facts,
   );
 }
 
@@ -417,6 +428,7 @@ PlannedRoute joinRoutes(
   required String name,
   required Place destination,
   List<Via> vias = const [],
+  WayFacts? facts,
 }) {
   final points = <LatLng>[];
   final heights = <double?>[];
@@ -482,6 +494,7 @@ PlannedRoute joinRoutes(
     sections: sections,
     given: true,
     grade: parts.fold(0, (most, p) => p.grade > most ? p.grade : most),
+    facts: facts,
   );
 }
 

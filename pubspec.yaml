@@ -46,6 +46,7 @@ dependencies:
   wakelock_plus: ^1.8.2
   shared_preferences: ^2.5.6
   maplibre_gl: ^0.28.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

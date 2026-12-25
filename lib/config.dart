@@ -27,6 +27,11 @@ final overpassUrls = [
   Uri.parse('https://overpass.private.coffee/api/interpreter'),
 ];
 
+/// Texts, places with an article, and pictures along ready-made tours.
+final wikipediaUrl = Uri.parse('https://de.wikipedia.org/w/api.php');
+final commonsUrl = Uri.parse('https://commons.wikimedia.org/w/api.php');
+final wikidataUrl = Uri.parse('https://www.wikidata.org/w/api.php');
+
 const networkTimeout = Duration(seconds: 25);
 
 /// Runs the app with simulated sensors: `--dart-define=DEMO=true`.

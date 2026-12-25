@@ -431,6 +431,104 @@ class Turn {
       : kind.label;
 }
 
+/// What OpenStreetMap knows about a signposted way besides its line.
+class WayFacts {
+  const WayFacts({
+    required this.id,
+    this.text = '',
+    this.sign = '',
+    this.website,
+    this.article,
+    this.wikidata,
+    this.picture,
+  });
+
+  factory WayFacts.fromTags(int id, Map<String, dynamic> tags) {
+    String? first(List<String> names) => names
+        .map((n) => (tags[n] as String?)?.trim())
+        .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
+    final text = first(['description:de', 'description']) ?? '';
+    final sign = first(['symbol:de', 'symbol']) ?? '';
+    final article = first(['wikipedia:de', 'wikipedia']);
+    return WayFacts(
+      id: id,
+      text: text == tags['name'] ? '' : text,
+      // Some are written in English.
+      sign: RegExp(r'\bon\b|_').hasMatch(sign) ? '' : sign,
+      website: _webAddress(first(['website', 'contact:website', 'url'])),
+      article: tags['wikipedia:de'] != null
+          ? article
+          : article?.startsWith('de:') ?? false
+          ? article!.substring(3)
+          : null,
+      wikidata: first(['wikidata']),
+      picture: _commonsFile(first(['wikimedia_commons', 'image'])),
+    );
+  }
+
+  factory WayFacts.fromJson(Map<String, dynamic> json) => WayFacts(
+    id: json['id'] as int,
+    text: json['text'] as String? ?? '',
+    sign: json['sign'] as String? ?? '',
+    website: _webAddress(json['website'] as String?),
+    article: json['article'] as String?,
+    wikidata: json['wikidata'] as String?,
+    picture: json['picture'] as String?,
+  );
+
+  /// The number of the relation.
+  final int id;
+  final String text;
+
+  /// What the signs on the way look like.
+  final String sign;
+  final Uri? website;
+
+  /// Its article on the German Wikipedia.
+  final String? article;
+  final String? wikidata;
+
+  /// A file on Wikimedia Commons, without the namespace.
+  final String? picture;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    if (text.isNotEmpty) 'text': text,
+    if (sign.isNotEmpty) 'sign': sign,
+    if (website != null) 'website': '$website',
+    if (article != null) 'article': article,
+    if (wikidata != null) 'wikidata': wikidata,
+    if (picture != null) 'picture': picture,
+  };
+
+  /// Anybody can write into the map data, so only pages of the web count.
+  static Uri? _webAddress(String? text) {
+    if (text == null) return null;
+    // Several addresses are parted by a semicolon.
+    final one = text.split(';').first.trim();
+    final uri = Uri.tryParse(one.contains('://') ? one : 'https://$one');
+    if (uri == null || !uri.host.contains('.')) return null;
+    return uri.isScheme('https') || uri.isScheme('http') ? uri : null;
+  }
+
+  static String? _commonsFile(String? text) {
+    if (text == null) return null;
+    final match =
+        RegExp(r'^(?:.*/wiki/)?File:([^;]+)$').firstMatch(text) ??
+        RegExp(r'//upload\.wikimedia\.org/wikipedia/commons/\w/\w\w/([^/?]+)$')
+            .firstMatch(text);
+    final file = match?[1];
+    if (file == null) return null;
+    try {
+      final name = Uri.decodeComponent(file).replaceAll('_', ' ').trim();
+      // As Commons spells it.
+      return name.isEmpty ? null : name[0].toUpperCase() + name.substring(1);
+    } on ArgumentError {
+      return null;
+    }
+  }
+}
+
 class PlannedRoute {
   const PlannedRoute({
     required this.id,
@@ -453,6 +551,7 @@ class PlannedRoute {
     this.sections = const [],
     this.given = false,
     this.grade = 0,
+    this.facts,
   });
 
   final String id;
@@ -496,6 +595,9 @@ class PlannedRoute {
   /// The hardest part of a hike on the SAC scale, 1 to 6. 0 is unknown.
   final int grade;
 
+  /// Of a signposted way.
+  final WayFacts? facts;
+
   PlannedRoute withHeights(List<double?> heights) => PlannedRoute(
     id: id,
     name: name,
@@ -517,6 +619,7 @@ class PlannedRoute {
     sections: sections,
     given: given,
     grade: grade,
+    facts: facts,
   );
 
   bool get isRoundTrip => start.position == destination.position;
@@ -567,6 +670,7 @@ class PlannedRoute {
     ],
     if (given) 'given': true,
     if (grade > 0) 'grade': grade,
+    if (facts != null) 'way': facts!.toJson(),
   };
 
   static PlannedRoute fromJson(Map<String, dynamic> json) => PlannedRoute(
@@ -616,6 +720,10 @@ class PlannedRoute {
     ],
     given: json['given'] as bool? ?? false,
     grade: json['grade'] as int? ?? 0,
+    facts: switch (json['way']) {
+      final Map<String, dynamic> way => WayFacts.fromJson(way),
+      _ => null,
+    },
   );
 
   static Map<String, Object?> _placeToJson(Place p) => {

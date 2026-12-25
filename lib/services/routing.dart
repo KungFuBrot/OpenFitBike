@@ -192,6 +192,7 @@ class RoutingService {
         id: id,
         name: tour.name,
         destination: Place(tour.name, tour.points.last),
+        facts: tour.facts,
       ),
       known: known,
       problem: problem,

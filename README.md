@@ -13,7 +13,7 @@ Android app for hiking and cycling, built with Flutter. Until version 1.8 it was
 - **Tours:** an evaluation opens at the end of each tour and stays in the list: how it compares with earlier tours, map, average and top speed, elevation profile, heart rate zones, calories and a rough estimate of the power on the pedals. Export and import as GPX or as a file with all data.
 - **Do it again:** mark tours as favourites and filter by them, add notes, and start a finished tour again with one tap.
 - **Plan and navigate:** route from start to destination with places in between, or as a round trip. Choose places by address or on the map. Prefers cycle paths even when the way gets longer, and ground that suits your bike. Colours on the route show the kind of way or the ground. With turn-by-turn guidance.
-- **Ready-made tours:** follow a GPX file, or a signposted cycle route or hiking trail nearby. The app leads you to its beginning and back to its line when you leave it.
+- **Ready-made tours:** follow a GPX file, or a signposted cycle route or hiking trail nearby. The app leads you to its beginning and back to its line when you leave it. Signposted ways come with photos, texts and the sights along them, from Wikipedia and Wikimedia Commons.
 - **Analysis:** kilometres today, this week, month, year and altogether, distance, time and ascent per week, month or year, and heart rate zones.
 - **Body data:** weight log, height, age and bike. Optional, for the estimates. They stay on the phone.
 - **Map:** sharp vector map with highlighted cycle paths or trails, tilted while navigating. The classic OpenStreetMap map is a choice in the settings.
@@ -66,4 +66,4 @@ Try it in a browser with simulated sensors:
 flutter run -d chrome --dart-define=DEMO=true
 ```
 
-How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de), [Photon](https://photon.komoot.io) and [Overpass](https://overpass-api.de).
+How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de), [Photon](https://photon.komoot.io) and [Overpass](https://overpass-api.de). Texts and photos of tours come from [Wikipedia](https://de.wikipedia.org) (CC BY-SA 4.0) and [Wikimedia Commons](https://commons.wikimedia.org) (author and licence next to each photo).

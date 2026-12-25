@@ -10,9 +10,9 @@ import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
 import '../services/tour_finder.dart';
-import 'format.dart';
 import 'ride_screen.dart';
 import 'sport_picker.dart';
+import 'tour_info_screen.dart';
 
 /// How long a tour may be to show up in the list.
 enum _Length { all, short, medium, long }
@@ -37,7 +37,6 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
   _Length _length = _Length.all;
   List<SignedWay>? _ways;
   String? _problem;
-  SignedWay? _opening;
 
   /// Tells the user when the service takes its time.
   Timer? _slow;
@@ -127,21 +126,10 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
   }
 
   Future<void> _open(SignedWay way) async {
-    if (_opening != null) return;
-    _watch();
-    setState(() => _opening = way);
-    GivenTour? tour;
-    String? problem;
-    try {
-      tour = await _services.finder.load(way);
-    } on RoutingException catch (e) {
-      problem = e.message;
-    }
-    if (!mounted) return;
-    _slow?.cancel();
-    setState(() => _opening = null);
-    if (tour != null) return Navigator.pop(context, tour);
-    showProblem(context, '${way.name}: $problem');
+    final tour = await Navigator.of(context).push(
+      MaterialPageRoute<GivenTour>(builder: (_) => TourInfoScreen.of(way)),
+    );
+    if (tour != null && mounted) Navigator.pop(context, tour);
   }
 
   Future<void> _openFile() async {
@@ -250,7 +238,7 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
             spacing: 24,
             children: [
               const CircularProgressIndicator(),
-              if (_isSlow) const Text(_patience, textAlign: TextAlign.center),
+              if (_isSlow) const Text(busyHint, textAlign: TextAlign.center),
             ],
           ),
         )
@@ -303,33 +291,15 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     );
   }
 
-  static const _patience =
-      'Der Dienst ist gerade stark ausgelastet. Das kann bis zu einer Minute '
-      'dauern.';
-
   Widget _tile(SignedWay way) => ListTile(
     leading: Icon(way.isLoop ? Icons.loop : sportIcon(way.sport)),
     title: Text(way.name, maxLines: 2, overflow: TextOverflow.ellipsis),
     subtitle: Text(
-      identical(way, _opening) && _isSlow
-          ? _patience
-          : [
-              // With side trips, and in towns with both sides of a street.
-              '≈ ${formatDistance(way.length)}',
-              if (way.isLoop) 'Rundtour',
-              if (way.isLongDistance) 'Fernweg',
-              if (way.isMountainBike) 'Mountainbike',
-              if (way.detail.isNotEmpty) way.detail,
-            ].join('  ·  '),
+      [...factsOf(way), if (way.detail.isNotEmpty) way.detail].join('  ·  '),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     ),
-    trailing: identical(way, _opening)
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : null,
+    trailing: const Icon(Icons.chevron_right),
     onTap: () => _open(way),
   );
 }

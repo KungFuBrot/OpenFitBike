@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openfitbike/app.dart';
 import 'package:openfitbike/controllers/user_settings.dart';
@@ -15,10 +16,13 @@ import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/services/tour_finder.dart';
+import 'package:openfitbike/services/tour_guide.dart';
+import 'package:openfitbike/ui/photo_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'given_tour_test.dart' show alongPlaces;
 import 'helpers.dart';
+import 'tour_guide_test.dart' show FakeWiki;
 
 void main() {
   testWidgets('finds a signposted way, shows it and guides along it', (
@@ -44,6 +48,31 @@ void main() {
     )!.points;
     final queries = <String>[];
     var busy = true;
+    var lineIsBusy = true;
+    Map<String, Object> place(String title, LatLng at) => {
+      'title': title,
+      'lat': at.latitude,
+      'lon': at.longitude,
+    };
+    final wiki = FakeWiki(
+      places: [
+        place('Kramerplateauweg', line[line.length ~/ 3]),
+        place('Pflegersee', line[line.length ~/ 2]),
+      ],
+      pages: {
+        'Pflegersee': {
+          'description':
+              'künstlich gestauter See in den Ammergauer Alpen, im Sommer ein '
+              'Badesee und im Winter manchmal eine Eisbahn für Anfänger',
+          'pageimage': 'Pflegersee_2011.jpg',
+        },
+      },
+      photos: [place('File:Blick zum Waxenstein.jpg', line[2])],
+      articles: {
+        'Kramerplateauweg': {'extract': 'Der Weg führt am Kramer entlang.'},
+        'Pflegersee': {'extract': 'Der Pflegersee liegt bei Garmisch.'},
+      },
+    );
     final here = TrackPoint(time: DateTime.now(), lat: 47.505, lon: 11.08);
     final services = AppServices(
       store: MemoryStore(),
@@ -70,12 +99,12 @@ void main() {
         client: MockClient((r) async {
           final query = r.bodyFields['data']!;
           queries.add(query);
-          return http.Response.bytes(
-            utf8.encode(query.contains('out geom') ? way : list),
-            200,
-          );
+          final isLine = query.contains('out geom');
+          if (isLine && lineIsBusy) return http.Response('busy', 504);
+          return http.Response.bytes(utf8.encode(isLine ? way : list), 200);
         }),
       ),
+      guide: TourGuide(client: wiki.client, patience: Duration.zero),
     );
     // There is no map engine in tests.
     services.settings.map = MapKind.classic;
@@ -123,6 +152,58 @@ void main() {
     await tester.tap(entry);
     await tester.pumpAndSettle();
 
+    // The page of the way, first without its line.
+    expect(find.text('Infos und Bilder'), findsOneWidget);
+    expect(find.textContaining('gerade überlastet'), findsOneWidget);
+    FilledButton plan() => tester.widget(
+      find.ancestor(
+        of: find.text('Tour planen'),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+    );
+    expect(plan().onPressed, isNull);
+    lineIsBusy = false;
+    await tap(find.text('Noch einmal versuchen'));
+    expect(plan().onPressed, isNotNull);
+    expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
+    final page = find.byType(ListView).last;
+    await tester.drag(page, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Urheber und Lizenz'), findsOneWidget);
+    // The article about the way is not one of its sights.
+    expect(find.widgetWithText(ListTile, 'Kramerplateauweg'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    expect(find.textContaining('bei km '), findsOneWidget);
+    await tap(find.text('Pflegersee'));
+    expect(find.text('Der Pflegersee liegt bei Garmisch.'), findsOneWidget);
+    expect(find.text('Auf Wikipedia weiterlesen'), findsOneWidget);
+    await tester.tapAt(const Offset(180, 20));
+    await tester.pumpAndSettle();
+
+    // Pictures name author and licence.
+    await tester.drag(page, const Offset(0, 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PhotoView).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Blick zum Waxenstein'), findsOneWidget);
+    expect(find.text('Foto: Ada'), findsOneWidget);
+    expect(find.text('CC BY-SA 4.0'), findsOneWidget);
+    // Slowly, like a finger: enlarging pictures must not get in the way.
+    await tester.timedDrag(
+      find.byType(PageView),
+      const Offset(-250, 0),
+      const Duration(milliseconds: 400),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 von 2'), findsOneWidget);
+    expect(find.text('Pflegersee'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tour planen'));
+    await tester.pumpAndSettle();
+
     // Back on the planning page, for now with nothing but the line.
     expect(entry, findsOneWidget);
     expect(find.text('6,6 km'), findsOneWidget);
@@ -144,6 +225,7 @@ void main() {
     final saved = services.library.routes.single;
     expect(saved.given, isTrue);
     expect(saved.name, 'Kramerplateauweg');
+    expect(saved.facts!.id, 3161492);
 
     // Closed, the page is back at start and destination.
     await tap(find.byTooltip('Tour schließen'));
@@ -156,6 +238,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Andere Richtung'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // A saved tour still knows its infos and pictures.
+    await tap(find.byTooltip('Infos und Bilder'));
+    expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
+    expect(find.text('Tour planen'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Navigation starten'));
     await tester.pumpAndSettle();

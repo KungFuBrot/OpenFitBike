@@ -498,6 +498,7 @@ void main() {
     test('load their line', () async {
       const way = SignedWay(
         id: 3161492,
+        facts: WayFacts(id: 1),
         name: 'Kramerplateauweg',
         sport: Sport.hiking,
         length: 6600,

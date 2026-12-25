@@ -18,17 +18,21 @@ class SignedWay {
     required this.name,
     required this.sport,
     required this.length,
+    required this.facts,
     this.detail = '',
     this.isLoop = false,
     this.isLongDistance = false,
     this.isMountainBike = false,
   });
+
+  /// The number of the relation.
   final int id;
   final String name;
   final Sport sport;
 
   /// Metres of all its parts, so with side trips it is more than the way.
   final double length;
+  final WayFacts facts;
 
   /// Where it goes, when the name does not tell.
   final String detail;
@@ -89,7 +93,7 @@ class TourFinder {
         'Das ist ein Wegenetz und keine einzelne Tour.',
       );
     }
-    return tour;
+    return tour.withFacts(way.facts);
   }
 
   // Browsers do not let pages set this header.
@@ -210,13 +214,18 @@ List<SignedWay> parseWays(List elements, Sport sport) {
             : ends);
     // A net of ways is no tour.
     if (name == null || name.toLowerCase().contains(_net)) continue;
+    final facts = WayFacts.fromTags(id, tags);
     result.add(
       SignedWay(
         id: id,
         name: name,
         sport: sport,
         length: length,
-        detail: ends.isEmpty || name.contains(from) && name.contains(to)
+        facts: facts,
+        detail: ends.isEmpty
+            // Often a short list of the places on the way.
+            ? (facts.text.length <= 80 ? facts.text : '')
+            : name.contains(from) && name.contains(to)
             ? ''
             : ends,
         isLoop: tags['roundtrip'] == 'yes',

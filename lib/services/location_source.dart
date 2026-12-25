@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../language.dart';
 import '../models.dart';
 
 /// GPS of the phone.
@@ -32,7 +33,10 @@ class GpsLocationSource implements LocationSource {
   @override
   Future<String?> prepare() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      return 'Der Standort ist am Handy ausgeschaltet.';
+      return tr(
+        'Der Standort ist am Handy ausgeschaltet.',
+        'Location is switched off on the phone.',
+      );
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -40,10 +44,16 @@ class GpsLocationSource implements LocationSource {
     }
     return switch (permission) {
       LocationPermission.always || LocationPermission.whileInUse => null,
-      LocationPermission.deniedForever =>
+      LocationPermission.deniedForever => tr(
         'Die App darf den Standort nicht nutzen. '
             'Das lässt sich in den Android-Einstellungen der App ändern.',
-      _ => 'Ohne Standort kann die App keine Strecke aufzeichnen.',
+        'The app may not use the location. You can change that in the '
+            'Android settings of the app.',
+      ),
+      _ => tr(
+        'Ohne Standort kann die App keine Strecke aufzeichnen.',
+        'Without the location the app cannot record a route.',
+      ),
     };
   }
 
@@ -65,18 +75,25 @@ class GpsLocationSource implements LocationSource {
                 accuracy: LocationAccuracy.best,
                 intervalDuration: const Duration(seconds: 1),
                 useMSLAltitude: true,
-                foregroundNotificationConfig:
-                    const ForegroundNotificationConfig(
-                      notificationTitle: 'OpenHikeAndBike läuft',
-                      notificationText:
-                          'Die App nutzt GPS für Aufzeichnung oder Navigation.',
-                      notificationChannelName: 'Aufzeichnung und Navigation',
-                      notificationIcon: AndroidResource(
-                        name: 'ic_notification',
-                      ),
-                      enableWakeLock: true,
-                      setOngoing: true,
-                    ),
+                foregroundNotificationConfig: ForegroundNotificationConfig(
+                  notificationTitle: tr(
+                    'OpenHikeAndBike läuft',
+                    'OpenHikeAndBike is running',
+                  ),
+                  notificationText: tr(
+                    'Die App nutzt GPS für Aufzeichnung oder Navigation.',
+                    'The app uses GPS to record or navigate.',
+                  ),
+                  notificationChannelName: tr(
+                    'Aufzeichnung und Navigation',
+                    'Recording and navigation',
+                  ),
+                  notificationIcon: const AndroidResource(
+                    name: 'ic_notification',
+                  ),
+                  enableWakeLock: true,
+                  setOngoing: true,
+                ),
               ),
             ).listen(
               (p) => out.add(_point(p)),

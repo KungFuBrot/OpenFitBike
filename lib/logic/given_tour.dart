@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:latlong2/latlong.dart';
 
 import '../data/tour_store.dart' show newId;
+import '../language.dart';
 import '../models.dart';
 import 'geo.dart';
 import 'stats.dart';
@@ -368,7 +369,7 @@ PlannedRoute plainRoute(GivenTour tour, {String? id}) {
     name: tour.name,
     sport: tour.sport,
     created: DateTime.now(),
-    start: Place('Beginn der Tour', tour.points.first),
+    start: Place(tr('Beginn der Tour', 'Start of the tour'), tour.points.first),
     destination: Place(tour.name, tour.points.last),
     points: tour.points,
     heights: tour.elevations.nonNulls.isEmpty ? const [] : tour.elevations,

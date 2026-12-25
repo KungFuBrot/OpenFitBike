@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../models.dart';
 import 'chart.dart';
 import 'format.dart';
 import 'health_value_screen.dart';
 
 /// The name of a value for the user. Upper and lower blood pressure are one.
-String healthLabel(HealthKind kind) =>
-    kind == HealthKind.systolic ? 'Blutdruck' : kind.label;
+String healthLabel(HealthKind kind) => kind == HealthKind.systolic
+    ? tr('Blutdruck', 'Blood pressure')
+    : kind.label;
 
 IconData healthIcon(HealthKind kind) => switch (kind) {
   HealthKind.heartRate => Icons.favorite,
@@ -54,11 +56,14 @@ String formatHealthNumber(HealthKind kind, double value) {
 }
 
 /// A value with its unit, for blood pressure with the lower value too.
-String formatHealth(HealthKind kind, double value, {double? diastolic}) =>
-    '${formatHealthNumber(kind, value)}'
-            '${kind == HealthKind.systolic ? '/${diastolic?.round() ?? '–'}' : ''}'
-            ' ${kind.unit}'
-        .trim();
+String formatHealth(HealthKind kind, double value, {double? diastolic}) {
+  final number = formatHealthNumber(kind, value);
+  return switch (kind) {
+    HealthKind.oxygen => formatPercent(number),
+    HealthKind.systolic => '$number/${diastolic?.round() ?? '–'} ${kind.unit}',
+    _ => '$number ${kind.unit}'.trim(),
+  };
+}
 
 /// One value on the live page. A tap opens its history.
 class HealthTile extends StatelessWidget {

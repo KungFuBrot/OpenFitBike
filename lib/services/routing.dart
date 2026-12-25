@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
 import '../data/tour_store.dart';
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart';
 import '../logic/route_tracker.dart';
@@ -22,7 +23,13 @@ class RoutingException implements Exception {
 
 /// BRouter does not know the profile (any more).
 class _UnknownProfile extends RoutingException {
-  const _UnknownProfile() : super('Der Routendienst hat ein Problem.');
+  _UnknownProfile()
+    : super(
+        tr(
+          'Der Routendienst hat ein Problem.',
+          'The routing service has a problem.',
+        ),
+      );
 }
 
 /// Finds places and routes. Both services use OpenStreetMap data.
@@ -54,7 +61,7 @@ class RoutingService {
       photonUrl.replace(
         queryParameters: {
           'q': text,
-          'lang': 'de',
+          'lang': language.code,
           'limit': '6',
           if (near != null) ...{
             // Rounded: the exact position is not needed to rank places.
@@ -74,7 +81,7 @@ class RoutingService {
         await _get(
           photonReverseUrl.replace(
             queryParameters: {
-              'lang': 'de',
+              'lang': language.code,
               'lat': position.latitude.toStringAsFixed(5),
               'lon': position.longitude.toStringAsFixed(5),
             },
@@ -88,7 +95,7 @@ class RoutingService {
     } catch (_) {
       // The point works without a name too.
     }
-    return Place('Punkt auf der Karte', position);
+    return Place(tr('Punkt auf der Karte', 'Point on the map'), position);
   }
 
   /// Calculates a route that passes [vias] in their order.
@@ -228,7 +235,10 @@ class RoutingService {
           },
         ),
       ),
-      start: Place('Beginn der Tour', piece.points.first),
+      start: Place(
+        tr('Beginn der Tour', 'Start of the tour'),
+        piece.points.first,
+      ),
       destination: Place(piece.name, piece.points.last),
       preferPaths: true,
       sport: piece.sport,
@@ -367,33 +377,47 @@ class RoutingService {
           .get(url, headers: _headers)
           .timeout(networkTimeout);
     } on TimeoutException {
-      throw const RoutingException('Der Dienst antwortet nicht.');
+      throw RoutingException(
+        tr('Der Dienst antwortet nicht.', 'The service does not answer.'),
+      );
     } catch (_) {
-      throw const RoutingException('Keine Internetverbindung.');
+      throw RoutingException(
+        tr('Keine Internetverbindung.', 'No internet connection.'),
+      );
     }
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (response.statusCode == 200) return body;
     // Measured on brouter.de: status 500 and an empty body.
     if (response.statusCode == 500 && url.query.contains('custom_')) {
-      throw const _UnknownProfile();
+      throw _UnknownProfile();
     }
     if (body.contains('not mapped')) {
-      throw const RoutingException(
-        'Ein Punkt der Route liegt nicht an einem Weg. '
-        'Bitte etwas verschieben.',
+      throw RoutingException(
+        tr(
+          'Ein Punkt der Route liegt nicht an einem Weg. '
+              'Bitte etwas verschieben.',
+          'A point of the route is not near any path. Please move it a little.',
+        ),
       );
     }
     if (body.contains('no track found') || body.contains('island')) {
-      throw const RoutingException(
-        'Zwischen diesen Punkten gibt es keinen Weg.',
+      throw RoutingException(
+        tr(
+          'Zwischen diesen Punkten gibt es keinen Weg.',
+          'There is no way between these points.',
+        ),
       );
     }
     // Measured on brouter.de: very long routes get this answer, and too many
     // requests in a short time.
     if (response.statusCode == 403) {
-      throw const RoutingException(
-        'Der Dienst lehnt die Route ab. Sie ist zu lang, oder es waren zu '
-        'viele Anfragen. Warte kurz und versuche es noch einmal.',
+      throw RoutingException(
+        tr(
+          'Der Dienst lehnt die Route ab. Sie ist zu lang, oder es waren zu '
+              'viele Anfragen. Warte kurz und versuche es noch einmal.',
+          'The service refuses the route. It is too long, or there were '
+              'too many requests. Wait a moment and try again.',
+        ),
       );
     }
     // BRouter cancels requests with status 400 when it is busy. The same
@@ -402,8 +426,11 @@ class RoutingService {
       await Future<void>.delayed(retryPause);
       return _get(url, retry: false);
     }
-    throw const RoutingException(
-      'Der Dienst ist gerade überlastet. Bitte später noch einmal versuchen.',
+    throw RoutingException(
+      tr(
+        'Der Dienst ist gerade überlastet. Bitte später noch einmal versuchen.',
+        'The service is overloaded right now. Please try again later.',
+      ),
     );
   }
 }
@@ -485,7 +512,12 @@ PlannedRoute parseRoute(
         ((jsonDecode(body) as Map<String, dynamic>)['features'] as List).first
             as Map<String, dynamic>;
   } catch (_) {
-    throw const RoutingException('Der Routendienst hat keine Route geliefert.');
+    throw RoutingException(
+      tr(
+        'Der Routendienst hat keine Route geliefert.',
+        'The routing service did not return a route.',
+      ),
+    );
   }
   final p = feature['properties'] as Map<String, dynamic>;
   final coordinates = feature['geometry']['coordinates'] as List;
@@ -498,7 +530,12 @@ PlannedRoute parseRoute(
       (c as List).length < 3 ? null : (c[2] as num).toDouble(),
   ];
   if (points.length < 2) {
-    throw const RoutingException('Start und Ziel liegen zu nah beieinander.');
+    throw RoutingException(
+      tr(
+        'Start und Ziel liegen zu nah beieinander.',
+        'Start and destination are too close together.',
+      ),
+    );
   }
   double number(String key) => double.tryParse('${p[key]}') ?? 0;
   final up = number('filtered ascend');

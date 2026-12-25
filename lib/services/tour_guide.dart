@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
+import '../language.dart' as app show language;
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart' show lengthOf;
 import '../logic/surroundings.dart';
@@ -27,7 +29,7 @@ class TourGuide {
   final Duration patience;
 
   /// Answers of this run of the app.
-  final _articles = <String, Article?>{};
+  final _articles = <(Language, String), Article?>{};
   final _surroundings = <String, Surroundings>{};
 
   /// Beside the way, in metres: what one can see or walk to, and where
@@ -39,27 +41,36 @@ class TourGuide {
   static const _mostSights = 12;
   static const _mostPhotos = 10;
 
-  /// The article about the way itself. Null when there is none.
+  /// The article about the way itself. Null when there is none. Many ways only
+  /// have a German one, and in English that is better than nothing.
   Future<Article?> aboutWay(
     WayFacts facts, {
     required bool Function() wanted,
   }) async {
-    final title =
-        facts.article ??
-        switch (facts.wikidata) {
-          final id? => await _titleOf(id, wanted),
-          null => null,
-        };
-    return title == null ? null : article(title, wanted: wanted);
+    var titles = facts.articles;
+    if (titles[language] == null) {
+      if (facts.wikidata case final id?) {
+        titles = {...await _titlesOf(id, wanted), ...titles};
+      }
+    }
+    for (final l in {language, Language.german}) {
+      if (titles[l] case final title?) {
+        return article(title, language: l, wanted: wanted);
+      }
+    }
+    return null;
   }
 
-  /// The beginning of an article.
+  /// The beginning of an article, by default in the language of the app.
   Future<Article?> article(
     String title, {
+    Language? language,
     required bool Function() wanted,
   }) async {
-    if (_articles.containsKey(title)) return _articles[title];
-    final answer = await _ask(wikipediaUrl, {
+    final from = language ?? app.language;
+    final key = (from, title);
+    if (_articles.containsKey(key)) return _articles[key];
+    final answer = await _ask(wikipediaUrl(from), {
       'action': 'query',
       'prop': 'extracts|pageimages|pageprops',
       'titles': title,
@@ -75,10 +86,11 @@ class TourGuide {
         .replaceAll(RegExp(r'\s*\([\s,;]*\)'), '')
         .trim();
     final isList = (page?['pageprops'] as Map?)?['disambiguation'] != null;
-    return _articles[title] = page == null || text.isEmpty || isList
+    return _articles[key] = page == null || text.isEmpty || isList
         ? null
         : Article(
             title: page['title'] as String,
+            language: from,
             text: text,
             picture: (page['pageimage'] as String?)?.replaceAll('_', ' '),
           );
@@ -95,20 +107,23 @@ class TourGuide {
     required bool Function() wanted,
   }) async {
     // A saved tour can begin elsewhere or go the other way.
-    final key = '${facts.id}/${points.first}/${points.last}/${points.length}';
+    final key =
+        '${language.code}/${facts.id}/${points.first}/${points.last}/'
+        '${points.length}';
     if (_surroundings[key] case final known?) return known;
+    final wikipedia = wikipediaUrl(language);
     final line = outline(points, limit: 400);
     final length = lengthOf(line);
     final found = [
       for (final area in areasAlong(line, reach: _reach, most: 4))
-        ...await _near(wikipediaUrl, area, wanted, {'gsprop': 'type'}),
+        ...await _near(wikipedia, area, wanted, {'gsprop': 'type'}),
     ];
     // One request takes 50 titles. The nearest ones go first.
     final spots = spotsAlong(found, line, reach: _reach).take(50).toList();
     final pages = spots.isEmpty
         ? const <Map<String, dynamic>>[]
         : _pages(
-            await _ask(wikipediaUrl, {
+            await _ask(wikipedia, {
               'action': 'query',
               'prop': 'pageimages|description|info',
               'titles': spots.map((s) => s.title).join('|'),
@@ -164,7 +179,7 @@ class TourGuide {
                 'titles': wantedFiles.map((f) => 'File:$f').join('|'),
                 'iiprop': 'url|size|extmetadata',
                 'iiurlwidth': '$photoWidth',
-                'iiextmetadatalanguage': 'de',
+                'iiextmetadatalanguage': language.code,
                 'iiextmetadatafilter':
                     'Artist|Attribution|LicenseShortName|LicenseUrl|'
                     'ImageDescription|Assessments|Restrictions',
@@ -193,20 +208,25 @@ class TourGuide {
     );
   }
 
-  /// The title of the German article about something on Wikidata.
-  Future<String?> _titleOf(String id, bool Function() wanted) async {
-    if (!RegExp(r'^Q\d+$').hasMatch(id)) return null;
+  /// The titles of the articles about something on Wikidata.
+  Future<Map<Language, String>> _titlesOf(
+    String id,
+    bool Function() wanted,
+  ) async {
+    if (!RegExp(r'^Q\d+$').hasMatch(id)) return const {};
     final answer = await _ask(wikidataUrl, {
       'action': 'wbgetentities',
       'ids': id,
       'props': 'sitelinks',
-      'sitefilter': 'dewiki',
+      'sitefilter': Language.values.map((l) => '${l.code}wiki').join('|'),
     }, wanted);
     final entity = (answer['entities'] as Map?)?[id] as Map?;
+    final links = entity?['sitelinks'];
     // Without any link this is a list instead of a map.
-    return switch (entity?['sitelinks']) {
-      {'dewiki': {'title': final String title}} => title,
-      _ => null,
+    if (links is! Map) return const {};
+    return {
+      for (final l in Language.values)
+        if (links['${l.code}wiki'] case {'title': final String title}) l: title,
     };
   }
 

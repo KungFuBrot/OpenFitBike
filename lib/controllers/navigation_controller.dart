@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart';
 import '../logic/route_tracker.dart';
@@ -144,8 +145,8 @@ class NavigationController extends ChangeNotifier {
               Place(
                 next?.place.name ??
                     (tracker.touched
-                        ? 'Weiter auf der Tour'
-                        : 'Beginn der Tour'),
+                        ? tr('Weiter auf der Tour', 'Continue on the tour')
+                        : tr('Beginn der Tour', 'Start of the tour')),
                 tour.points[index],
               ),
               way.points.length - 1,
@@ -206,13 +207,18 @@ class NavigationController extends ChangeNotifier {
     _lastReroute = DateTime.now();
     notifyListeners();
     try {
-      final fresh = await calculate(Place('Aktuelle Position', from.position));
+      final fresh = await calculate(
+        Place(tr('Aktuelle Position', 'Current position'), from.position),
+      );
       // Navigation may have ended or changed in the meantime.
       if (!identical(route, old)) return;
       _follow(fresh);
       message = null;
     } on RoutingException catch (e) {
-      message = 'Keine neue Route: ${e.message}';
+      message = tr(
+        'Keine neue Route: ${e.message}',
+        'No new route: ${e.message}',
+      );
     } finally {
       rerouting = false;
       notifyListeners();

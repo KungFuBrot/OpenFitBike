@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/given_tour.dart';
 import '../logic/tour_view.dart';
 import '../models.dart';
@@ -86,17 +87,24 @@ class _TourScreenState extends State<TourScreen> {
     showProblem(
       context,
       data == null
-          ? 'Health Connect ist nicht verfügbar. Prüfe den Zugriff unter „Live“.'
+          ? tr(
+              'Health Connect ist nicht verfügbar. Prüfe den Zugriff unter „Live“.',
+              'Health Connect is not available. Check the access under “Live”.',
+            )
           : data.health.length > before
-          ? 'Gesundheitsdaten ergänzt.'
-          : 'Health Connect hat noch keine neuen Daten für diese Zeit.',
+          ? tr('Gesundheitsdaten ergänzt.', 'Health data added.')
+          : tr(
+              'Health Connect hat noch keine neuen Daten für diese Zeit.',
+              'Health Connect has no new data for this time yet.',
+            ),
     );
   }
 
   Future<void> _rename(Tour tour) async {
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => _TextDialog('Tour umbenennen', tour.name),
+      builder: (_) =>
+          _TextDialog(tr('Tour umbenennen', 'Rename tour'), tour.name),
     );
     if (name == null || name.isEmpty) return;
     await _library.rename(tour, name);
@@ -114,7 +122,7 @@ class _TourScreenState extends State<TourScreen> {
     final bike = await showDialog<BikeKind>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Womit bist du gefahren?'),
+        title: Text(tr('Womit bist du gefahren?', 'Which bike did you ride?')),
         children: [
           for (final kind in BikeKind.values)
             ListTile(
@@ -135,16 +143,21 @@ class _TourScreenState extends State<TourScreen> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Tour löschen?'),
-        content: const Text('Strecke und Gesundheitsdaten gehen verloren.'),
+        title: Text(tr('Tour löschen?', 'Delete tour?')),
+        content: Text(
+          tr(
+            'Strecke und Gesundheitsdaten gehen verloren.',
+            'Its route and health data will be lost.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Abbrechen'),
+            child: Text(tr('Abbrechen', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Löschen'),
+            child: Text(tr('Löschen', 'Delete')),
           ),
         ],
       ),
@@ -162,7 +175,12 @@ class _TourScreenState extends State<TourScreen> {
         appBar: AppBar(),
         body: Center(
           child: _missing
-              ? const Text('Diese Tour gibt es nicht mehr.')
+              ? Text(
+                  tr(
+                    'Diese Tour gibt es nicht mehr.',
+                    'This tour does not exist any more.',
+                  ),
+                )
               : const CircularProgressIndicator(),
         ),
       );
@@ -170,10 +188,12 @@ class _TourScreenState extends State<TourScreen> {
     final tour = view.tour;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Auswertung'),
+        title: Text(tr('Auswertung', 'Summary')),
         actions: [
           IconButton(
-            tooltip: tour.favorite ? 'Kein Favorit mehr' : 'Als Favorit merken',
+            tooltip: tour.favorite
+                ? tr('Kein Favorit mehr', 'Remove from favourites')
+                : tr('Als Favorit merken', 'Add to favourites'),
             onPressed: () async {
               await _library.setFavorite(tour, !tour.favorite);
               await _load();
@@ -181,7 +201,7 @@ class _TourScreenState extends State<TourScreen> {
             icon: Icon(tour.favorite ? Icons.star : Icons.star_border),
           ),
           IconButton(
-            tooltip: 'Exportieren',
+            tooltip: tr('Exportieren', 'Export'),
             onPressed: () => showExportSheet(context, [tour.id]),
             icon: const Icon(Icons.ios_share),
           ),
@@ -191,24 +211,34 @@ class _TourScreenState extends State<TourScreen> {
               if (view.heart.length > 1 && _live.connected)
                 PopupMenuItem(
                   value: _refreshHealth,
-                  child: const Text('Gesundheitsdaten nachladen'),
+                  child: Text(
+                    tr('Gesundheitsdaten nachladen', 'Load health data'),
+                  ),
                 ),
               PopupMenuItem(
                 value: () => _rename(tour),
-                child: const Text('Umbenennen'),
+                child: Text(tr('Umbenennen', 'Rename')),
               ),
               if (tour.sport == Sport.cycling)
                 PopupMenuItem(
                   value: () => _changeBike(tour),
-                  child: const Text('Fahrrad ändern'),
+                  child: Text(tr('Fahrrad ändern', 'Change bike')),
                 ),
               for (final sport in Sport.values)
                 if (sport != tour.sport)
                   PopupMenuItem(
                     value: () => _changeSport(sport),
-                    child: Text('In ${sport.tourLabel} ändern'),
+                    child: Text(
+                      tr(
+                        'In ${sport.tourLabel} ändern',
+                        'Change to ${sport.tourLabel.toLowerCase()}',
+                      ),
+                    ),
                   ),
-              PopupMenuItem(value: _delete, child: const Text('Löschen')),
+              PopupMenuItem(
+                value: _delete,
+                child: Text(tr('Löschen', 'Delete')),
+              ),
             ],
           ),
         ],
@@ -236,7 +266,10 @@ class _TourScreenState extends State<TourScreen> {
                 Text(tour.name, style: Theme.of(context).textTheme.titleLarge),
                 Text(
                   [
-                    '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                    tr(
+                      '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                      '${formatDate(tour.start)}, ${formatTime(tour.start)}',
+                    ),
                     if (tour.bike case final bike?) bike.label,
                   ].join('  ·  '),
                 ),
@@ -265,13 +298,13 @@ class _TourScreenState extends State<TourScreen> {
           child: TextButton.icon(
             onPressed: () => _editNote(tour),
             icon: const Icon(Icons.edit_note),
-            label: const Text('Notiz hinzufügen'),
+            label: Text(tr('Notiz hinzufügen', 'Add a note')),
           ),
         )
       : SectionCard(
-          title: 'Notiz',
+          title: tr('Notiz', 'Note'),
           action: IconButton(
-            tooltip: 'Notiz ändern',
+            tooltip: tr('Notiz ändern', 'Change note'),
             visualDensity: VisualDensity.compact,
             onPressed: () => _editNote(tour),
             icon: const Icon(Icons.edit_outlined, size: 20),
@@ -282,7 +315,11 @@ class _TourScreenState extends State<TourScreen> {
   Future<void> _editNote(Tour tour) async {
     final note = await showDialog<String>(
       context: context,
-      builder: (_) => _TextDialog('Notiz zur Tour', tour.note, lines: 5),
+      builder: (_) => _TextDialog(
+        tr('Notiz zur Tour', 'Note on the tour'),
+        tour.note,
+        lines: 5,
+      ),
     );
     if (note == null) return;
     await _library.setNote(tour, note);
@@ -297,8 +334,8 @@ class _TourScreenState extends State<TourScreen> {
       onPressed: () => Services.of(context).again.value = way,
       icon: const Icon(Icons.replay),
       label: Text(switch (way.sport) {
-        Sport.cycling => 'Noch einmal fahren',
-        Sport.hiking => 'Noch einmal wandern',
+        Sport.cycling => tr('Noch einmal fahren', 'Ride it again'),
+        Sport.hiking => tr('Noch einmal wandern', 'Hike it again'),
       }),
     ),
   );
@@ -331,42 +368,49 @@ class _TourScreenState extends State<TourScreen> {
 
     return [
       SectionCard(
-        title: 'Strecke und Tempo',
+        title: tr('Strecke und Tempo', 'Distance and speed'),
         children: [
           StatGrid([
             Stat(
-              'Strecke',
+              tr('Strecke', 'Distance'),
               formatDistance(tour.distance),
               amount: (tour.distance, formatDistance),
             ),
-            Stat('Zeit', formatDuration(tour.duration)),
-            Stat('In Bewegung', formatDuration(tour.moving)),
+            Stat(tr('Zeit', 'Time'), formatDuration(tour.duration)),
+            Stat(tr('In Bewegung', 'Moving'), formatDuration(tour.moving)),
             if (tour.paused > Duration.zero)
-              Stat('Pausen', formatDuration(tour.paused)),
-            Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
+              Stat(tr('Pausen', 'Pauses'), formatDuration(tour.paused)),
+            Stat(tr('Ø Tempo', 'Avg. speed'), formatSpeed(tour.averageSpeed)),
             if (tour.maxSpeed case final v? when v > 0)
-              Stat('Max. Tempo', formatSpeed(v)),
-            if (view.steps case final n?) Stat('Schritte', formatNumber(n)),
+              Stat(tr('Max. Tempo', 'Max. speed'), formatSpeed(v)),
+            if (view.steps case final n?)
+              Stat(tr('Schritte', 'Steps'), formatNumber(n)),
           ]),
           if (view.speed.length > 1)
-            chart('Tempo', view.speed, ChartColors.speed(context), 'km/h'),
+            chart(
+              tr('Tempo', 'Speed'),
+              view.speed,
+              ChartColors.speed(context),
+              'km/h',
+            ),
         ],
       ),
       SectionCard(
-        title: 'Puls und Energie',
+        title: tr('Puls und Energie', 'Heart rate and energy'),
         children: [
           StatGrid([
             if (tour.averageHeartRate case final h?)
-              Stat('Ø Puls', '${h.round()} bpm'),
+              Stat(tr('Ø Puls', 'Avg. heart rate'), '${h.round()} bpm'),
             if (tour.maxHeartRate case final h?)
-              Stat('Max. Puls', '${h.round()} bpm'),
-            if (energy != null) Stat('Energie', formatEnergy(energy)),
+              Stat(tr('Max. Puls', 'Max. heart rate'), '${h.round()} bpm'),
+            if (energy != null)
+              Stat(tr('Energie', 'Energy'), formatEnergy(energy)),
             if (view.oxygen case final o?)
-              Stat('Sauerstoff', '${formatNumber(o)} %'),
+              Stat(tr('Sauerstoff', 'Oxygen'), formatPercent(formatNumber(o))),
           ]),
           if (hasHeart) ...[
             chart(
-              'Puls',
+              tr('Puls', 'Heart rate'),
               view.heart,
               ChartColors.heartRate(context),
               'bpm',
@@ -375,40 +419,58 @@ class _TourScreenState extends State<TourScreen> {
             const SizedBox(height: 16),
             ZoneBars(tour.heartSeconds ?? const {}),
           ] else if (!_live.connected)
-            const Text('Ohne Puls aufgezeichnet.')
+            Text(
+              tr(
+                'Ohne Puls aufgezeichnet. Es ist kein Fitness-Tracker '
+                    'verbunden, der ihn nachliefert.',
+                'Recorded without a heart rate. No fitness tracker is '
+                    'connected that could add it.',
+              ),
+            )
           else ...[
-            const Text(
-              'Noch kein Puls. Wenn dein Tracker ihn gemessen hat, kommt er '
-              'nach dem Synchronisieren von selbst dazu.',
+            Text(
+              tr(
+                'Noch kein Puls. Wenn dein Tracker ihn gemessen hat, kommt er '
+                    'nach dem Synchronisieren von selbst dazu.',
+                'No heart rate yet. If your tracker has measured it, it is '
+                    'added by itself after the next sync.',
+              ),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _reading ? null : _refreshHealth,
               icon: const Icon(Icons.sync),
               label: Text(
-                _reading ? 'Wird gelesen …' : 'Gesundheitsdaten nachladen',
+                _reading
+                    ? tr('Wird gelesen …', 'Reading …')
+                    : tr('Gesundheitsdaten nachladen', 'Load health data'),
               ),
             ),
           ],
           if (_settings.weight == null)
             TextButton(
               onPressed: () => openSettings(context),
-              child: const Text('Gewicht eintragen für Kalorien und Leistung'),
+              child: Text(
+                tr(
+                  'Gewicht eintragen für Kalorien und Leistung',
+                  'Enter your weight for calories and power',
+                ),
+              ),
             ),
         ],
       ),
       if (view.elevation.length > 1)
         SectionCard(
-          title: 'Höhe',
+          title: tr('Höhe', 'Elevation'),
           children: [
             StatGrid([
-              Stat('Anstieg', '${tour.ascent.round()} m'),
-              Stat('Abstieg', '${view.descent.round()} m'),
+              Stat(tr('Anstieg', 'Ascent'), '${tour.ascent.round()} m'),
+              Stat(tr('Abstieg', 'Descent'), '${view.descent.round()} m'),
               if (view.highest case final top?)
-                Stat('Höchster Punkt', '${top.round()} m'),
+                Stat(tr('Höchster Punkt', 'Highest point'), '${top.round()} m'),
             ]),
             chart(
-              'Höhenprofil',
+              tr('Höhenprofil', 'Elevation profile'),
               view.elevation,
               ChartColors.elevation(context),
               'm',
@@ -419,12 +481,12 @@ class _TourScreenState extends State<TourScreen> {
         ),
       if (view.power.length > 1)
         SectionCard(
-          title: 'Leistung, grob geschätzt',
+          title: tr('Leistung, grob geschätzt', 'Power, roughly estimated'),
           children: [
             if (view.averagePower case final p?)
-              StatGrid([Stat('Ø Leistung', formatPower(p))]),
+              StatGrid([Stat(tr('Ø Leistung', 'Avg. power'), formatPower(p))]),
             chart(
-              'Leistung',
+              tr('Leistung', 'Power'),
               view.power,
               ChartColors.power(context),
               'W',
@@ -514,9 +576,9 @@ class _TextDialogState extends State<_TextDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Abbrechen'),
+        child: Text(tr('Abbrechen', 'Cancel')),
       ),
-      FilledButton(onPressed: _done, child: const Text('Speichern')),
+      FilledButton(onPressed: _done, child: Text(tr('Speichern', 'Save'))),
     ],
   );
 }

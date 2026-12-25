@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/body_signals.dart';
 import '../logic/health_info.dart';
 import '../models.dart';
@@ -38,7 +39,10 @@ class ScoreRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
-      label: 'Schlafindex ${score.total} von 100',
+      label: tr(
+        'Schlafindex ${score.total} von 100',
+        'Sleep index ${score.total} of 100',
+      ),
       excludeSemantics: true,
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: score.total / 100),
@@ -112,13 +116,15 @@ class _SleepScreenState extends State<SleepScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Schlaf')),
+    appBar: AppBar(title: Text(tr('Schlaf', 'Sleep'))),
     body: ListenableBuilder(
       listenable: _sleep,
       builder: (context, _) {
         final all = _sleep.nights;
         if (all.isEmpty) {
-          return const Center(child: Text('Noch keine Schlafdaten.'));
+          return Center(
+            child: Text(tr('Noch keine Schlafdaten.', 'No sleep data yet.')),
+          );
         }
         final nights = all.sublist(max(0, all.length - _shown));
         final selected = max(0, nights.length - 1 - _back);
@@ -127,7 +133,10 @@ class _SleepScreenState extends State<SleepScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Schlafindex der letzten Nächte',
+              tr(
+                'Schlafindex der letzten Nächte',
+                'Sleep index of the last nights',
+              ),
               style: Theme.of(context).textTheme.titleSmall,
             ),
             BarChart(
@@ -150,12 +159,20 @@ class _SleepScreenState extends State<SleepScreen> {
             ),
             const SizedBox(height: 16),
             SectionCard(
-              title: 'Schlafdauer der letzten 30 Tage',
+              title: tr(
+                'Schlafdauer der letzten 30 Tage',
+                'Sleep duration of the last 30 days',
+              ),
               children: [
-                Text('Im Schnitt ${formatSleep(_mean(all))}'),
+                Text(
+                  tr(
+                    'Im Schnitt ${formatSleep(_mean(all))}',
+                    'On average ${formatSleep(_mean(all))}',
+                  ),
+                ),
                 const SizedBox(height: 8),
                 LineChart(
-                  label: 'Schlafdauer',
+                  label: tr('Schlafdauer', 'Sleep duration'),
                   color: ChartColors.speed(context),
                   maxGap: 4 * 86400,
                   minSpanY: 4,
@@ -205,7 +222,10 @@ class _NightViewState extends State<_NightView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Nacht zu ${formatDate(night.day)}',
+          tr(
+            'Nacht zu ${formatDate(night.day)}',
+            'Night to ${formatDate(night.day)}',
+          ),
           style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 12),
@@ -218,9 +238,17 @@ class _NightViewState extends State<_NightView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(score.label, style: theme.textTheme.titleLarge),
-                  Text('${formatSleep(night.asleep)} geschlafen'),
                   Text(
-                    '${formatTime(night.start)} bis ${formatTime(night.end)} Uhr',
+                    tr(
+                      '${formatSleep(night.asleep)} geschlafen',
+                      '${formatSleep(night.asleep)} asleep',
+                    ),
+                  ),
+                  Text(
+                    tr(
+                      '${formatTime(night.start)} bis ${formatTime(night.end)} Uhr',
+                      '${formatTime(night.start)} to ${formatTime(night.end)}',
+                    ),
                   ),
                 ],
               ),
@@ -228,13 +256,24 @@ class _NightViewState extends State<_NightView> {
           ],
         ),
         const SizedBox(height: 16),
-        _Part('Dauer', score.duration, SleepScore.durationPoints),
+        _Part(
+          tr('Dauer', 'Duration'),
+          score.duration,
+          SleepScore.durationPoints,
+        ),
         if (score.depth case final depth?)
-          _Part('Tief- und REM-Schlaf', depth, SleepScore.depthPoints),
-        _Part('Ruhe', score.calm, SleepScore.calmPoints),
+          _Part(
+            tr('Tief- und REM-Schlaf', 'Deep and REM sleep'),
+            depth,
+            SleepScore.depthPoints,
+          ),
+        _Part(tr('Ruhe', 'Calm'), score.calm, SleepScore.calmPoints),
         if (night.stages.isNotEmpty) ...[
           const SizedBox(height: 20),
-          Text('Schlafphasen', style: theme.textTheme.titleSmall),
+          Text(
+            tr('Schlafphasen', 'Sleep stages'),
+            style: theme.textTheme.titleSmall,
+          ),
           const SizedBox(height: 8),
           Hypnogram(night),
           const SizedBox(height: 8),
@@ -255,7 +294,7 @@ class _NightViewState extends State<_NightView> {
                   Expanded(child: Text(stage.label)),
                   Text(
                     '${formatSleep(night.timeIn(stage))}  ·  '
-                    '${(100 * night.timeIn(stage).inSeconds / night.inBed.inSeconds).round()} %',
+                    '${formatPercent('${(100 * night.timeIn(stage).inSeconds / night.inBed.inSeconds).round()}')}',
                   ),
                 ],
               ),
@@ -273,12 +312,15 @@ class _NightViewState extends State<_NightView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Puls in der Nacht (niedrigster Wert $lowest bpm)',
+                    tr(
+                      'Puls in der Nacht (niedrigster Wert $lowest bpm)',
+                      'Heart rate at night (lowest value $lowest bpm)',
+                    ),
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
                   LineChart(
-                    label: 'Puls in der Nacht',
+                    label: tr('Puls in der Nacht', 'Heart rate at night'),
                     points: points,
                     color: ChartColors.heartRate(context),
                     maxGap: 1800,
@@ -294,9 +336,15 @@ class _NightViewState extends State<_NightView> {
         ),
         const SizedBox(height: 20),
         Text(
-          'Schlaf und Phasen erkennt dein Tracker. Den Index berechnet diese '
-          'App aus Dauer, Tief- und REM-Schlaf und Ruhe. Er kann vom Wert in '
-          'anderen Apps abweichen und ist keine Diagnose.',
+          tr(
+            'Schlaf und Phasen erkennt dein Tracker. Den Index berechnet diese '
+                'App aus Dauer, Tief- und REM-Schlaf und Ruhe. Er kann vom Wert in '
+                'anderen Apps abweichen und ist keine Diagnose.',
+            'Your tracker recognises sleep and its stages. This app '
+                'calculates the index from duration, deep and REM sleep and '
+                'calm. It can differ from the value in other apps and is '
+                'not a diagnosis.',
+          ),
           style: theme.textTheme.bodySmall,
         ),
       ],
@@ -372,7 +420,7 @@ class _HypnogramState extends State<Hypnogram>
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       label: [
-        'Schlafphasen',
+        tr('Schlafphasen', 'Sleep stages'),
         for (final s in SleepStage.values)
           '${s.label} ${formatSleep(widget.night.timeIn(s))}',
       ].join(', '),

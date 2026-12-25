@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../models.dart';
 import '../services.dart';
@@ -47,7 +48,12 @@ class _ToursScreenState extends State<ToursScreen> {
       } on FormatException catch (e) {
         problems.add('${file.name}: ${e.message}');
       } catch (_) {
-        problems.add('${file.name}: Die Datei ist nicht lesbar.');
+        problems.add(
+          tr(
+            '${file.name}: Die Datei ist nicht lesbar.',
+            '${file.name}: The file cannot be read.',
+          ),
+        );
       }
     }
     // Files know nothing about the bike.
@@ -57,8 +63,11 @@ class _ToursScreenState extends State<ToursScreen> {
       context,
       [
         if (added > 0)
-          added == 1 ? '1 Tour importiert.' : '$added Touren importiert.',
-        if (skipped > 0) '$skipped schon vorhanden.',
+          added == 1
+              ? tr('1 Tour importiert.', '1 tour imported.')
+              : tr('$added Touren importiert.', '$added tours imported.'),
+        if (skipped > 0)
+          tr('$skipped schon vorhanden.', '$skipped already there.'),
         ...problems,
       ].join(' '),
     );
@@ -71,15 +80,15 @@ class _ToursScreenState extends State<ToursScreen> {
       listenable: library,
       builder: (context) => Scaffold(
         appBar: AppBar(
-          title: const Text('Touren'),
+          title: Text(tr('Touren', 'Tours')),
           actions: [
             IconButton(
-              tooltip: 'Touren importieren',
+              tooltip: tr('Touren importieren', 'Import tours'),
               onPressed: () => _import(context),
               icon: const Icon(Icons.file_open_outlined),
             ),
             IconButton(
-              tooltip: 'Alle exportieren',
+              tooltip: tr('Alle exportieren', 'Export all'),
               onPressed: library.tours.isEmpty
                   ? null
                   : () => showExportSheet(context, [
@@ -103,9 +112,12 @@ class _ToursScreenState extends State<ToursScreen> {
                           color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Noch keine Touren. Starte eine unter „Unterwegs“ '
-                          'oder importiere eine GPX-Datei.',
+                        Text(
+                          tr(
+                            'Noch keine Touren. Starte eine unter „Unterwegs“ '
+                                'oder importiere eine GPX-Datei.',
+                            'No tours yet. Start one under “Record” or import a GPX file.',
+                          ),
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -157,7 +169,7 @@ class _FavoriteFilter extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: FilterChip(
         avatar: on ? null : const Icon(Icons.star, size: 18),
-        label: Text('Favoriten ($count)'),
+        label: Text(tr('Favoriten ($count)', 'Favourites ($count)')),
         selected: on,
         onSelected: onChanged,
       ),
@@ -218,7 +230,7 @@ class _MonthTitle extends StatelessWidget {
             ),
           ),
           Text(
-            '${tours.length == 1 ? '1 Tour' : '${tours.length} Touren'}, '
+            '${tours.length == 1 ? tr('1 Tour', '1 tour') : tr('${tours.length} Touren', '${tours.length} tours')}, '
             '${formatKilometres(metres)}',
             style: theme.textTheme.bodySmall,
           ),
@@ -264,7 +276,10 @@ class _TourCard extends StatelessWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     Text(
-                      '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                      tr(
+                        '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                        '${formatDate(tour.start)}, ${formatTime(tour.start)}',
+                      ),
                       style: faint,
                     ),
                     const SizedBox(height: 4),
@@ -272,7 +287,8 @@ class _TourCard extends StatelessWidget {
                       [
                         formatDistance(tour.distance),
                         formatDuration(tour.duration),
-                        if (heart != null) 'Ø ${heart.round()} bpm',
+                        if (heart != null)
+                          tr('Ø ${heart.round()} bpm', '${heart.round()} bpm'),
                       ].join('  ·  '),
                     ),
                     if (tour.note.isNotEmpty)
@@ -290,7 +306,7 @@ class _TourCard extends StatelessWidget {
                   Icons.star,
                   size: 20,
                   color: theme.colorScheme.tertiary,
-                  semanticLabel: 'Favorit',
+                  semanticLabel: tr('Favorit', 'Favourite'),
                 ),
               const SizedBox(width: 4),
               Icon(sportIcon(tour.sport), color: theme.colorScheme.primary),

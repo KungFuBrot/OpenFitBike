@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services.dart';
 import 'focus_screen.dart';
 import 'format.dart';
@@ -54,14 +55,21 @@ class _RunningBarState extends State<RunningBar> {
         final (icon, title, text) = recorder.active
             ? (
                 recorder.paused ? Icons.pause : Icons.fiber_manual_record,
-                recorder.paused ? 'Pause' : 'Aufzeichnung läuft',
+                recorder.paused
+                    ? 'Pause'
+                    : tr('Aufzeichnung läuft', 'Recording'),
                 '${formatDuration(recorder.elapsed)}  ·  '
                     '${formatDistance(recorder.stats.distance)}',
               )
             : (
                 Icons.navigation,
-                'Navigation läuft',
-                left == null ? '' : 'Noch ${formatDistance(left)}',
+                tr('Navigation läuft', 'Navigating'),
+                left == null
+                    ? ''
+                    : tr(
+                        'Noch ${formatDistance(left)}',
+                        '${formatDistance(left)} left',
+                      ),
               );
         return Material(
           color: theme.colorScheme.primaryContainer,

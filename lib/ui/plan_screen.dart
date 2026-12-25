@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/user_settings.dart';
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart';
 import '../logic/route_tracker.dart';
@@ -116,11 +117,19 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   /// What is still missing for a route, null when it can be calculated.
   String? get _missing => _roundTrip
-      ? (_vias.isEmpty ? 'Füge für die Rundtour ein Zwischenziel hinzu.' : null)
+      ? (_vias.isEmpty
+            ? tr(
+                'Füge für die Rundtour ein Zwischenziel hinzu.',
+                'Add a stop for the round trip.',
+              )
+            : null)
       : _destination == null
       ? (_vias.isEmpty
-            ? 'Wähle ein Ziel: mit seiner Adresse oder auf der Karte.'
-            : 'Wähle noch ein Ziel.')
+            ? tr(
+                'Wähle ein Ziel: mit seiner Adresse oder auf der Karte.',
+                'Choose a destination: by its address or on the map.',
+              )
+            : tr('Wähle noch ein Ziel.', 'Choose a destination too.'))
       : null;
 
   Future<void> _calculate() async {
@@ -174,10 +183,15 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     if (problem != null) throw RoutingException(problem);
     final point = await _services.location.current();
     if (point == null) {
-      throw const RoutingException('Der Standort ist gerade nicht verfügbar.');
+      throw RoutingException(
+        tr(
+          'Der Standort ist gerade nicht verfügbar.',
+          'The location is not available right now.',
+        ),
+      );
     }
     here = point.position;
-    return Place('Mein Standort', point.position);
+    return Place(tr('Mein Standort', 'My location'), point.position);
   }
 
   void _show(PlannedRoute route) {
@@ -208,7 +222,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     final picked = await _search(
       'Start',
       extraIcon: Icons.my_location,
-      extraLabel: 'Mein Standort',
+      extraLabel: tr('Mein Standort', 'My location'),
     );
     if (picked == null || !mounted) return;
     if (picked.onMap) return _pickByTap('Start', _setStart);
@@ -217,19 +231,24 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   Future<void> _pickDestination() async {
     final picked = await _search(
-      'Ziel',
+      tr('Ziel', 'Destination'),
       extraIcon: Icons.loop,
-      extraLabel: 'Zurück zum Start (Rundtour)',
+      extraLabel: tr(
+        'Zurück zum Start (Rundtour)',
+        'Back to the start (round trip)',
+      ),
     );
     if (picked == null || !mounted) return;
-    if (picked.onMap) return _pickByTap('Ziel', _setDestination);
+    if (picked.onMap) {
+      return _pickByTap(tr('Ziel', 'Destination'), _setDestination);
+    }
     _setDestination(picked.place);
   }
 
   Future<void> _pickVia() async {
-    final picked = await _search('Zwischenziel');
+    final picked = await _search(tr('Zwischenziel', 'Stop'));
     if (picked == null || !mounted) return;
-    if (picked.onMap) return _pickByTap('Zwischenziel', _addVia);
+    if (picked.onMap) return _pickByTap(tr('Zwischenziel', 'Stop'), _addVia);
     _addVia(picked.place!);
   }
 
@@ -375,13 +394,21 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (icon, text, action) in [
-              (Icons.location_on, 'Als Ziel nehmen', _setDestination),
+              (
+                Icons.location_on,
+                tr('Als Ziel nehmen', 'Use as destination'),
+                _setDestination,
+              ),
               (
                 Icons.add_location_alt_outlined,
-                'Als Zwischenziel einfügen',
+                tr('Als Zwischenziel einfügen', 'Add as a stop'),
                 _addVia,
               ),
-              (Icons.trip_origin, 'Als Start nehmen', _setStart),
+              (
+                Icons.trip_origin,
+                tr('Als Start nehmen', 'Use as start'),
+                _setStart,
+              ),
             ])
               ListTile(
                 leading: Icon(icon),
@@ -471,7 +498,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       // The keyboard of the search is still closing when this page is back.
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        title: const Text('Planen'),
+        title: Text(tr('Planen', 'Plan')),
         actions: [
           SportPicker(
             compact: true,
@@ -479,12 +506,12 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             onChanged: _services.settings.chooseSport,
           ),
           IconButton(
-            tooltip: 'Fertige Touren',
+            tooltip: tr('Fertige Touren', 'Ready-made tours'),
             onPressed: _findTour,
             icon: const Icon(Icons.travel_explore),
           ),
           IconButton(
-            tooltip: 'Gespeicherte Routen',
+            tooltip: tr('Gespeicherte Routen', 'Saved routes'),
             onPressed: _openSaved,
             icon: const Icon(Icons.bookmarks_outlined),
           ),
@@ -532,9 +559,14 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                   child: Center(
                     child: InputChip(
                       avatar: const Icon(Icons.touch_app, size: 18),
-                      label: Text('$title: tippe auf die Karte'),
+                      label: Text(
+                        tr(
+                          '$title: tippe auf die Karte',
+                          '$title: tap the map',
+                        ),
+                      ),
                       onDeleted: () => setState(() => _picking = null),
-                      deleteButtonTooltipMessage: 'Abbrechen',
+                      deleteButtonTooltipMessage: tr('Abbrechen', 'Cancel'),
                     ),
                   ),
                 ),
@@ -551,7 +583,12 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                         Text(
                           _problem ??
                               _missing ??
-                              (_loading ? 'Route wird berechnet …' : ''),
+                              (_loading
+                                  ? tr(
+                                      'Route wird berechnet …',
+                                      'Finding the route …',
+                                    )
+                                  : ''),
                           textAlign: TextAlign.center,
                           style: _problem == null
                               ? null
@@ -563,7 +600,12 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                           TextButton.icon(
                             onPressed: _findTour,
                             icon: const Icon(Icons.travel_explore),
-                            label: const Text('Fertige Tour suchen'),
+                            label: Text(
+                              tr(
+                                'Fertige Tour suchen',
+                                'Find a ready-made tour',
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -613,16 +655,19 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           title: Text(given.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(
             away == null || away < 100
-                ? 'Fertige Tour'
-                : 'Beginnt ${formatDistance(away)} entfernt. '
-                      'Die Navigation führt dich hin.',
+                ? tr('Fertige Tour', 'Ready-made tour')
+                : tr(
+                    'Beginnt ${formatDistance(away)} entfernt. '
+                        'Die Navigation führt dich hin.',
+                    'Starts ${formatDistance(away)} away. The navigation takes you there.',
+                  ),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (given.facts != null)
                 IconButton(
-                  tooltip: 'Infos und Bilder',
+                  tooltip: tr('Infos und Bilder', 'Info and pictures'),
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => TourInfoScreen(tour: given),
@@ -631,7 +676,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                   icon: const Icon(Icons.photo_library_outlined),
                 ),
               IconButton(
-                tooltip: 'Tour schließen',
+                tooltip: tr('Tour schließen', 'Close tour'),
                 onPressed: _closeGiven,
                 icon: const Icon(Icons.close),
               ),
@@ -645,8 +690,11 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             spacing: 8,
             children: [
               FilterChip(
-                tooltip: 'Beginnt dort, wo die Tour dir am nächsten kommt',
-                label: const Text('Einstieg in der Nähe'),
+                tooltip: tr(
+                  'Beginnt dort, wo die Tour dir am nächsten kommt',
+                  'Starts where the tour comes closest to you',
+                ),
+                label: Text(tr('Einstieg in der Nähe', 'Join nearby')),
                 selected: _enterNearby,
                 onSelected: here == null
                     ? null
@@ -656,7 +704,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                       },
               ),
               FilterChip(
-                label: const Text('Andere Richtung'),
+                label: Text(tr('Andere Richtung', 'Other direction')),
                 selected: _backwards,
                 onSelected: (value) {
                   _backwards = value;
@@ -677,23 +725,49 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     final theme = Theme.of(context);
     final unknown = details == null ? 0.0 : route.distance - details.known;
     final notes = [
-      if (_loading) 'Abbiegehinweise und Untergrund werden geladen …',
+      if (_loading)
+        tr(
+          'Abbiegehinweise und Untergrund werden geladen …',
+          'Loading turns and ground …',
+        ),
       if (route.grade == 3)
-        'Mit Stellen der Schwierigkeit T3: anspruchsvolles Bergwandern, '
-            'Trittsicherheit nötig.',
+        tr(
+          'Mit Stellen der Schwierigkeit T3: anspruchsvolles Bergwandern, '
+              'Trittsicherheit nötig.',
+          'With parts of difficulty T3: demanding mountain hiking, you '
+              'need to be sure-footed.',
+        ),
       if (route.grade > 3)
-        'Mit Stellen der Schwierigkeit T${route.grade}: Alpinwandern, nur mit '
-            'Erfahrung im Hochgebirge.',
+        tr(
+          'Mit Stellen der Schwierigkeit T${route.grade}: Alpinwandern, nur mit '
+              'Erfahrung im Hochgebirge.',
+          'With parts of difficulty T${route.grade}: alpine hiking, only '
+              'with experience in high mountains.',
+        ),
       if (given.gaps.isNotEmpty)
-        'Der Weg hat Lücken. Dort ist die Linie gerade.',
+        tr(
+          'Der Weg hat Lücken. Dort ist die Linie gerade.',
+          'The route has gaps. There the line is straight.',
+        ),
       if (given.missing > 1000)
-        '${formatDistance(given.missing)} des Wegs hängen nicht mit dem Rest '
-            'zusammen und fehlen hier.',
+        tr(
+          '${formatDistance(given.missing)} des Wegs hängen nicht mit dem Rest '
+              'zusammen und fehlen hier.',
+          '${formatDistance(given.missing)} of the route are not '
+              'connected to the rest and are missing here.',
+        ),
       if (unknown > 500)
-        '${details!.known == 0 ? 'Es ist nur die Linie bekannt' : 'Für ${formatDistance(unknown)} ist nur die Linie bekannt'}: '
-            'Hinweise kommen ${details.known == 0 ? '' : 'dort '}aus den Kurven'
-            '${given.sport == Sport.hiking ? ', und die Schwierigkeit ist unbekannt' : ''}.'
-            '${details.problem == null ? '' : ' ${details.problem}'}',
+        tr(
+          '${details!.known == 0 ? 'Es ist nur die Linie bekannt' : 'Für ${formatDistance(unknown)} ist nur die Linie bekannt'}: '
+              'Hinweise kommen ${details.known == 0 ? '' : 'dort '}aus den Kurven'
+              '${given.sport == Sport.hiking ? ', und die Schwierigkeit ist unbekannt' : ''}.'
+              '${details.problem == null ? '' : ' ${details.problem}'}',
+          '${details.known == 0 ? 'Only the line is known' : 'For ${formatDistance(unknown)} only the line is known'}: '
+              'directions ${details.known == 0 ? '' : 'there '}come from the '
+              'bends'
+              '${given.sport == Sport.hiking ? ', and the difficulty is unknown' : ''}.'
+              '${details.problem == null ? '' : ' ${details.problem}'}',
+        ),
     ];
     if (notes.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -711,7 +785,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           if (details?.problem != null)
             TextButton(
               onPressed: () => _follow(given),
-              child: const Text('Nochmal'),
+              child: Text(tr('Nochmal', 'Again')),
             ),
         ],
       ),
@@ -734,7 +808,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                     _StopTile(
                       leading: const Icon(Icons.trip_origin),
                       label: 'Start',
-                      text: _start?.name ?? 'Mein Standort',
+                      text: _start?.name ?? tr('Mein Standort', 'My location'),
                       onTap: _pickStart,
                     ),
                     ReorderableListView(
@@ -750,7 +824,10 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                             text: via.name,
                             trailing: [
                               IconButton(
-                                tooltip: 'Zwischenziel entfernen',
+                                tooltip: tr(
+                                  'Zwischenziel entfernen',
+                                  'Remove stop',
+                                ),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => _removeVia(i),
                                 icon: const Icon(Icons.close, size: 20),
@@ -758,11 +835,11 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                               if (_vias.length > 1)
                                 ReorderableDragStartListener(
                                   index: i,
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(8),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
                                     child: Icon(
                                       Icons.drag_handle,
-                                      semanticLabel: 'Verschieben',
+                                      semanticLabel: tr('Verschieben', 'Move'),
                                     ),
                                   ),
                                 ),
@@ -774,10 +851,12 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                       leading: Icon(
                         _roundTrip ? Icons.loop : Icons.location_on,
                       ),
-                      label: 'Ziel',
+                      // The long word would not fit in front of the place.
+                      label: tr('Ziel', 'End'),
                       text: _roundTrip
-                          ? 'Zurück zum Start'
-                          : _destination?.name ?? 'Ziel wählen',
+                          ? tr('Zurück zum Start', 'Back to the start')
+                          : _destination?.name ??
+                                tr('Ziel wählen', 'Choose a destination'),
                       onTap: _pickDestination,
                     ),
                   ],
@@ -786,7 +865,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             ),
           ),
           IconButton(
-            tooltip: 'Richtung umkehren',
+            tooltip: tr('Richtung umkehren', 'Reverse direction'),
             onPressed: _missing == null ? _swap : null,
             icon: const Icon(Icons.swap_vert),
           ),
@@ -800,13 +879,15 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           children: [
             ActionChip(
               avatar: const Icon(Icons.add),
-              label: const Text('Zwischenziel'),
+              label: Text(tr('Zwischenziel', 'Stop')),
               onPressed: _pickVia,
             ),
             const SizedBox(width: 8),
             FilterChip(
               tooltip: _sport.preferLabel,
-              label: Text('${_sport.waysLabel} zuerst'),
+              label: Text(
+                tr('${_sport.waysLabel} zuerst', '${_sport.waysLabel} first'),
+              ),
               selected: _preferPaths,
               onSelected: (value) {
                 setState(() => _preferPaths = value);
@@ -825,10 +906,10 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   Widget _summary(BuildContext context, PlannedRoute route) => Column(
     children: [
       StatGrid([
-        Stat('Strecke', formatDistance(route.distance)),
-        Stat('Dauer', formatRoughDuration(route.duration)),
+        Stat(tr('Strecke', 'Distance'), formatDistance(route.distance)),
+        Stat(tr('Dauer', 'Duration'), formatRoughDuration(route.duration)),
         Stat(
-          'Anstieg',
+          tr('Anstieg', 'Ascent'),
           // The bare line of a tour does not tell.
           route.given && route.ascent == 0 && route.sections.isEmpty
               ? '–'
@@ -836,8 +917,14 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         ),
         // Routes saved by older versions know only these shares.
         if (route.sections.isEmpty && !route.given) ...[
-          Stat(route.sport.pathLabel, '${(route.pathShare * 100).round()} %'),
-          Stat('Hauptstraße', '${(route.busyShare * 100).round()} %'),
+          Stat(
+            route.sport.pathLabel,
+            formatPercent('${(route.pathShare * 100).round()}'),
+          ),
+          Stat(
+            tr('Hauptstraße', 'Main road'),
+            formatPercent('${(route.busyShare * 100).round()}'),
+          ),
         ],
       ]),
       WayBar(
@@ -853,7 +940,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         dense: true,
         contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading,
-        title: const Text('Tour dabei aufzeichnen'),
+        title: Text(tr('Tour dabei aufzeichnen', 'Record the tour as well')),
         value: _record,
         onChanged: (value) => setState(() => _record = value!),
       ),
@@ -866,7 +953,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
               ),
               onPressed: () => _navigate(route),
               icon: const Icon(Icons.navigation),
-              label: const Text('Navigation starten'),
+              label: Text(tr('Navigation starten', 'Start navigation')),
             ),
           ),
           const SizedBox(width: 12),
@@ -882,7 +969,9 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                 onPressed: saved || _loading
                     ? null
                     : () => _services.library.saveRoute(route),
-                child: Text(saved ? 'Gespeichert' : 'Speichern'),
+                child: Text(
+                  saved ? tr('Gespeichert', 'Saved') : tr('Speichern', 'Save'),
+                ),
               );
             },
           ),
@@ -959,9 +1048,11 @@ class _SavedRoutes extends StatelessWidget {
       builder: (context, _) {
         final routes = services.library.routes;
         if (routes.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Noch keine gespeicherten Routen.'),
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              tr('Noch keine gespeicherten Routen.', 'No saved routes yet.'),
+            ),
           );
         }
         return ListView(
@@ -980,7 +1071,7 @@ class _SavedRoutes extends StatelessWidget {
                 ),
                 onTap: () => Navigator.pop(context, route),
                 trailing: IconButton(
-                  tooltip: 'Route löschen',
+                  tooltip: tr('Route löschen', 'Delete route'),
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () => services.library.deleteRoute(route.id),
                 ),

@@ -199,7 +199,7 @@ void main() {
     expect(find.text('2 von 2'), findsOneWidget);
     expect(find.text('Pflegersee'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tour planen'));
     await tester.pumpAndSettle();
@@ -243,7 +243,7 @@ void main() {
     await tap(find.byTooltip('Infos und Bilder'));
     expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
     expect(find.text('Tour planen'), findsNothing);
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Navigation starten'));

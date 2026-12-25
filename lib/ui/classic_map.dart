@@ -166,7 +166,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
               ),
           ],
         ),
-        const MapCredit(mapAttribution),
+        MapCredit(mapAttribution),
       ],
     );
   }

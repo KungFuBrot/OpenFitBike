@@ -1,22 +1,31 @@
 import 'package:latlong2/latlong.dart';
 
+import '../language.dart';
 import 'geo.dart';
 import 'given_tour.dart';
 
 /// An article of Wikipedia: its beginning and where to read on.
 class Article {
-  const Article({required this.title, required this.text, this.picture});
+  const Article({
+    required this.title,
+    required this.language,
+    required this.text,
+    this.picture,
+  });
   final String title;
+  final Language language;
   final String text;
 
   /// The file of its picture on Wikimedia Commons, without the namespace.
   final String? picture;
 
-  Uri get url => articleUrl(title);
+  Uri get url => articleUrl(title, language);
 }
 
-Uri articleUrl(String title) =>
-    Uri.https('de.wikipedia.org', '/wiki/${title.replaceAll(' ', '_')}');
+Uri articleUrl(String title, Language language) => Uri.https(
+  '${language.code}.wikipedia.org',
+  '/wiki/${title.replaceAll(' ', '_')}',
+);
 
 /// A free picture from Wikimedia Commons. Its licence asks to name the author,
 /// so a picture without that is never shown.
@@ -230,7 +239,7 @@ bool _isDullKind(String? type) =>
         }.contains(type));
 
 /// Institutions, streets and events also have a position on Wikipedia.
-final _dull = RegExp(
+final _dullGerman = RegExp(
   r'ministerium|botschaft|vertretung|behörde|verwaltung|(?<!erinnerungs)amt\b|'
   r'verband|verein\b|organisation|unternehmen|hersteller|konzern|betrieb\b|'
   r'schule\b|gymnasium|universität|fakultät|institut|akademie|'
@@ -245,8 +254,24 @@ final _dull = RegExp(
   caseSensitive: false,
 );
 
+final _dullEnglish = RegExp(
+  r'ministry|embassy|authority|agency|association|organi[sz]ation|company|'
+  r'manufacturer|corporation|business\b|school\b|university|faculty|'
+  r'institute|academy|regiment|division|political party|society|publisher|'
+  r'broadcaster|court (in|of)\b|clinic|hospital|foundation|league|team\b|'
+  r'\bclub\b|festival|(street|road) in\b|motorway|autobahn|'
+  r'railway (line|station|company|junction|stop)|'
+  r'\bstation (in|on|of)\b|train station|metro station|bus stop|'
+  // But not a castle in the town of somewhere.
+  r'(?<!the |a )(quarter|borough|suburb|locality|village|municipality|town|'
+  r'city|settlement|part) (in|of)\b|constituency|human settlement|'
+  r'demolished|disaster|accident|crash|attack|murder|bombing|massacre|'
+  r'\blist of|newspaper|magazine',
+  caseSensitive: false,
+);
+
 /// What people stop for on a tour.
-final _worthSeeing = RegExp(
+final _worthSeeingGerman = RegExp(
   r'\bberge?s?\b|gipfel|kuppe|erhebung|anhöhe|fels|klippe|\bstein|findling|'
   r'höhle|schlucht|klamm|\btal\b|pass\b|'
   r'see\b|teich|weiher|talsperre|stausee|gewässer|wasserfall|quelle|moor\b|'
@@ -261,6 +286,19 @@ final _worthSeeing = RegExp(
   caseSensitive: false,
 );
 
+final _worthSeeingEnglish = RegExp(
+  r'mountain|\bhill\b|\bpeak\b|summit|\brocks?\b|cliff|boulder|\bcaves?\b|'
+  r'gorge|canyon|valley|\bpass\b|\blake\b|\bpond\b|reservoir|\bdam\b|'
+  r'waterfall|\bspring\b|\bbog\b|\bmoor\b|castle|palace|\bruins?\b|fort\b|'
+  r'fortress|fortification|manor|town hall|city hall|\bgate\b|church|chapel|'
+  r'cathedral|abbey|monastery|synagogue|cemetery|museum|monument|memorial|'
+  r'landmark|attraction|sculpture|statue|fountain|tower\b|viewpoint|lookout|'
+  r'\bhut\b|mill\b|bridge\b|\block\b|lighthouse|\bmine\b|quarry|\bpark\b|'
+  r'garden|nature reserve|\btree\b|theatre|opera\b|\bzoo\b|'
+  r'island\b|\bsquare\b',
+  caseSensitive: false,
+);
+
 /// Picks what is worth showing among [spots], spread over the whole tour.
 /// [pages] are the articles by title, with description and length.
 List<Sight> chooseSights(
@@ -269,13 +307,17 @@ List<Sight> chooseSights(
   required double length,
   required int most,
 }) {
+  final (dull, worthSeeing, former) = switch (language) {
+    Language.german => (_dullGerman, _worthSeeingGerman, 'ehemalig'),
+    Language.english => (_dullEnglish, _worthSeeingEnglish, 'ormer'),
+  };
   final rated = <({Spot spot, String detail, double worth})>[];
   for (final spot in spots) {
     final page = pages[spot.title];
     if (page == null) continue;
     final detail = page['description'] as String? ?? '';
     final about = detail.isEmpty ? spot.title : detail;
-    if (_dull.hasMatch('${spot.title} $detail')) continue;
+    if (dull.hasMatch('${spot.title} $detail')) continue;
     // The longer an article, the more there is to say. A picture helps too.
     final size = ((page['length'] as int? ?? 0) / 1000).clamp(0, 30);
     rated.add((
@@ -283,9 +325,9 @@ List<Sight> chooseSights(
       detail: detail,
       worth:
           size +
-          (_worthSeeing.hasMatch(about) ? 40 : 0) -
+          (worthSeeing.hasMatch(about) ? 40 : 0) -
           // Often there is not much left of it.
-          (about.contains('ehemalig') ? 25 : 0) +
+          (about.contains(former) ? 25 : 0) +
           (page['pageimage'] == null ? 0 : 10),
     ));
   }
@@ -388,7 +430,10 @@ Map<String, Photo> parsePhotos(List pages) {
     final custom = field('Attribution');
     final author = (custom.isEmpty ? field('Artist') : custom)
         .replaceFirst(RegExp(r'^(\w{2,3}:)?(User|Benutzer(in)?):'), '')
-        .replaceFirst(RegExp('^(Autor/-in unbekannt|Unknown).*'), 'unbekannt');
+        .replaceFirst(
+          RegExp('^(Autor/-in unbekannt|Unknown).*'),
+          tr('unbekannt', 'unknown'),
+        );
     final small = _https(info['thumburl']);
     final page_ = _https(info['descriptionurl']);
     if (licence.isEmpty || author.isEmpty || small == null || page_ == null) {
@@ -408,7 +453,9 @@ Map<String, Photo> parsePhotos(List pages) {
       large: _larger(small, width) ?? _https(info['url']) ?? small,
       page: page_,
       author: author.length > 80 ? '${author.substring(0, 79)}…' : author,
-      licence: licence == 'Public domain' ? 'Gemeinfrei' : licence,
+      licence: licence == 'Public domain'
+          ? tr('Gemeinfrei', 'Public domain')
+          : licence,
       licenceUrl: _https(field('LicenseUrl')),
       width: width,
       height: info['height'] as int? ?? 0,

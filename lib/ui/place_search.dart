@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
@@ -66,7 +67,7 @@ class _PlaceSearchState extends State<PlaceSearch> {
     try {
       places = await Services.of(context).routing
           .search(text, near: widget.near);
-      if (places.isEmpty) problem = 'Nichts gefunden.';
+      if (places.isEmpty) problem = tr('Nichts gefunden.', 'Nothing found.');
     } on RoutingException catch (e) {
       problem = e.message;
     }
@@ -84,7 +85,10 @@ class _PlaceSearchState extends State<PlaceSearch> {
         autofocus: true,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: '${widget.title}: Ort oder Adresse',
+          hintText: tr(
+            '${widget.title}: Ort oder Adresse',
+            '${widget.title}: place or address',
+          ),
           border: InputBorder.none,
         ),
         onChanged: _onText,
@@ -98,7 +102,7 @@ class _PlaceSearchState extends State<PlaceSearch> {
       children: [
         ListTile(
           leading: const Icon(Icons.touch_app_outlined),
-          title: const Text('Auf der Karte wählen'),
+          title: Text(tr('Auf der Karte wählen', 'Choose on the map')),
           onTap: () => Navigator.pop(context, const PickedPlace.onMap()),
         ),
         if (widget.extraLabel case final label?)

@@ -10,6 +10,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' as gl;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/map_style.dart';
 import '../models.dart';
@@ -30,7 +31,7 @@ class VectorMap extends StatefulWidget {
 class _VectorMapState extends State<VectorMap> implements MapDriver {
   gl.MapLibreMapController? _controller;
   String? _style;
-  (bool, Sport)? _styleFor;
+  (bool, Sport, Language)? _styleFor;
 
   /// The style with the app's own layers is there and can be filled.
   bool _filled = false;
@@ -78,10 +79,11 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     final wanted = (
       Theme.of(context).brightness == Brightness.dark,
       widget.map.sport,
+      language,
     );
     if (wanted == _styleFor) return;
     _styleFor = wanted;
-    final (dark, sport) = wanted;
+    final (dark, sport, _) = wanted;
     final base = await Services.of(context).styles.load(dark: dark);
     if (!mounted || wanted != _styleFor) return;
     final style = jsonEncode(
@@ -567,7 +569,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
                 minMaxZoomPreference: const gl.MinMaxZoomPreference(3, 19),
                 // The app draws with its own layers, not with annotations.
                 annotationOrder: const [],
-                gestureRecognizers: {
+                gestureRecognizers: const {
                   Factory<OneSequenceGestureRecognizer>(
                     EagerGestureRecognizer.new,
                   ),
@@ -589,11 +591,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
             child: const MapCover(),
           ),
         ),
-        const Positioned(
-          right: 0,
-          bottom: 0,
-          child: MapCredit(vectorMapAttribution),
-        ),
+        Positioned(right: 0, bottom: 0, child: MapCredit(vectorMapAttribution)),
       ],
     );
   }

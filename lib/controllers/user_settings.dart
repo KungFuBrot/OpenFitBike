@@ -3,32 +3,50 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../logic/effort.dart';
 import '../models.dart';
 
 /// Whether the app is light or dark.
 enum Appearance {
-  system('Wie Handy'),
-  light('Hell'),
-  dark('Dunkel');
+  system('Wie Handy', 'System'),
+  light('Hell', 'Light'),
+  dark('Dunkel', 'Dark');
 
-  const Appearance(this.label);
-  final String label;
+  const Appearance(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 }
 
 /// Which map is shown.
 enum MapKind {
-  vector('Neu', 'Gestochen scharf, mit hervorgehobenen Rad- und Wanderwegen'),
-  classic('Klassisch', 'Fertige Kartenbilder von OpenStreetMap');
+  vector,
+  classic;
 
-  const MapKind(this.label, this.description);
-  final String label;
-  final String description;
+  String get label => switch (this) {
+    vector => tr('Neu', 'New'),
+    classic => tr('Klassisch', 'Classic'),
+  };
+
+  String get description => switch (this) {
+    vector => tr(
+      'Gestochen scharf, mit hervorgehobenen Rad- und Wanderwegen',
+      'Crisp, with highlighted cycle paths and hiking trails',
+    ),
+    classic => tr(
+      'Fertige Kartenbilder von OpenStreetMap',
+      'Ready-made map pictures from OpenStreetMap',
+    ),
+  };
 }
 
 /// Choices and body data of the user. They stay on the phone.
 class UserSettings extends ChangeNotifier {
+  /// Null follows the phone.
+  Language? chosenLanguage;
+
   Appearance appearance = Appearance.system;
 
   /// In a browser, dialogs above the new map would not get any clicks.
@@ -91,8 +109,18 @@ class UserSettings extends ChangeNotifier {
     return e == null ? null : (kilocalories: e, estimated: true);
   }
 
+  /// Also after the user has changed the language of the phone.
+  void applyLanguage() {
+    final wanted = chosenLanguage ?? Language.ofPhone;
+    if (wanted == language) return;
+    language = wanted;
+    notifyListeners();
+  }
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    chosenLanguage = Language.values.asNameMap()[prefs.getString('language')];
+    language = chosenLanguage ?? Language.ofPhone;
     appearance =
         Appearance.values.asNameMap()[prefs.getString('appearance')] ??
         Appearance.system;
@@ -123,12 +151,17 @@ class UserSettings extends ChangeNotifier {
   /// Changes values with [change] and saves everything.
   Future<void> update(void Function(UserSettings) change) async {
     change(this);
+    language = chosenLanguage ?? Language.ofPhone;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     Future<void> number(String key, num? value) => switch (value) {
       null => prefs.remove(key),
       final int v => prefs.setInt(key, v),
       final double v => prefs.setDouble(key, v),
+    };
+    await switch (chosenLanguage) {
+      null => prefs.remove('language'),
+      final chosen => prefs.setString('language', chosen.name),
     };
     await prefs.setString('appearance', appearance.name);
     await prefs.setString('map', map.name);

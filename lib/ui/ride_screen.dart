@@ -1,6 +1,7 @@
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/geo.dart';
 import '../models.dart';
 import '../services.dart';
@@ -98,7 +99,7 @@ class _RideScreenState extends State<RideScreen> with OpensHere {
   @override
   Widget build(BuildContext context) => Scaffold(
     resizeToAvoidBottomInset: false,
-    appBar: AppBar(title: const Text('Unterwegs')),
+    appBar: AppBar(title: Text(tr('Unterwegs', 'Record'))),
     body: Column(
       children: [
         Expanded(
@@ -138,7 +139,7 @@ class _RideScreenState extends State<RideScreen> with OpensHere {
         bottom: 36,
         child: FloatingActionButton.small(
           heroTag: null,
-          tooltip: 'Zu meiner Position',
+          tooltip: tr('Zu meiner Position', 'To my position'),
           onPressed: () {
             _follow = true;
             _center(_map.glide);
@@ -174,7 +175,9 @@ class _RideScreenState extends State<RideScreen> with OpensHere {
                 TextButton.icon(
                   onPressed: () => showSensorSheet(context),
                   icon: const Icon(Icons.favorite_outline, size: 18),
-                  label: const Text('Puls mit aufzeichnen'),
+                  label: Text(
+                    tr('Puls mit aufzeichnen', 'Record heart rate too'),
+                  ),
                 ),
               const BatteryHint(),
               const SizedBox(height: 12),

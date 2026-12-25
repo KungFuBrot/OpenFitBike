@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:latlong2/latlong.dart';
 import 'package:xml/xml.dart';
 
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart';
 import '../logic/stats.dart';
@@ -11,11 +12,10 @@ import '../models.dart';
 import 'tour_store.dart';
 
 enum ExportFormat {
-  json('OpenHikeAndBike (alles)', 'json', 'application/json'),
-  gpx('GPX (Track und Puls)', 'gpx', 'application/gpx+xml');
+  json('json', 'application/json'),
+  gpx('gpx', 'application/gpx+xml');
 
-  const ExportFormat(this.label, this.extension, this.mimeType);
-  final String label;
+  const ExportFormat(this.extension, this.mimeType);
   final String extension;
   final String mimeType;
 }
@@ -47,7 +47,10 @@ abstract final class TourFiles {
   static String fileName(List<TourData> tours, ExportFormat format) {
     String two(int n) => n.toString().padLeft(2, '0');
     if (tours.length != 1) {
-      return 'openhikeandbike-touren.${format.extension}';
+      return tr(
+        'openhikeandbike-touren.${format.extension}',
+        'openhikeandbike-tours.${format.extension}',
+      );
     }
     final t = tours.single.tour.start;
     return 'openhikeandbike-${t.year}-${two(t.month)}-${two(t.day)}'
@@ -220,11 +223,16 @@ abstract final class TourFiles {
         ? _fromGpx(text, fileName)
         : text.startsWith('{')
         ? _fromJson(text)
-        : throw const FormatException(
-            'Unbekanntes Format. Möglich sind GPX und OpenHikeAndBike-JSON.',
+        : throw FormatException(
+            tr(
+              'Unbekanntes Format. Möglich sind GPX und OpenHikeAndBike-JSON.',
+              'Unknown format. Possible are GPX and OpenHikeAndBike JSON.',
+            ),
           );
     if (tours.isEmpty) {
-      throw const FormatException('Die Datei enthält keine Tour.');
+      throw FormatException(
+        tr('Die Datei enthält keine Tour.', 'The file contains no tour.'),
+      );
     }
     return tours;
   }
@@ -233,7 +241,9 @@ abstract final class TourFiles {
     try {
       return utf8.decode(bytes).replaceFirst('\uFEFF', '').trimLeft();
     } on FormatException {
-      throw const FormatException('Die Datei ist keine Textdatei.');
+      throw FormatException(
+        tr('Die Datei ist keine Textdatei.', 'The file is not a text file.'),
+      );
     }
   }
 
@@ -241,11 +251,19 @@ abstract final class TourFiles {
     try {
       final json = jsonDecode(text) as Map<String, dynamic>;
       if (json['format'] != _format) {
-        throw const FormatException('Das ist keine OpenHikeAndBike-Datei.');
+        throw FormatException(
+          tr(
+            'Das ist keine OpenHikeAndBike-Datei.',
+            'This is not an OpenHikeAndBike file.',
+          ),
+        );
       }
       if ((json['version'] as int) > _version) {
-        throw const FormatException(
-          'Die Datei stammt aus einer neueren App-Version.',
+        throw FormatException(
+          tr(
+            'Die Datei stammt aus einer neueren App-Version.',
+            'The file comes from a newer version of the app.',
+          ),
         );
       }
       DateTime ms(Object? v) => DateTime.fromMillisecondsSinceEpoch(v as int);
@@ -299,11 +317,17 @@ abstract final class TourFiles {
     } on FormatException catch (e) {
       // jsonDecode reports the position in the file, which helps nobody here.
       if (e.source == null) rethrow;
-      throw const FormatException('Die Datei ist beschädigt.');
+      throw FormatException(
+        tr('Die Datei ist beschädigt.', 'The file is damaged.'),
+      );
     } on TypeError {
-      throw const FormatException('Die Datei ist beschädigt.');
+      throw FormatException(
+        tr('Die Datei ist beschädigt.', 'The file is damaged.'),
+      );
     } on RangeError {
-      throw const FormatException('Die Datei ist beschädigt.');
+      throw FormatException(
+        tr('Die Datei ist beschädigt.', 'The file is damaged.'),
+      );
     }
   }
 
@@ -312,10 +336,14 @@ abstract final class TourFiles {
     try {
       doc = XmlDocument.parse(text);
     } on XmlException {
-      throw const FormatException('Die GPX-Datei ist beschädigt.');
+      throw FormatException(
+        tr('Die GPX-Datei ist beschädigt.', 'The GPX file is damaged.'),
+      );
     }
     if (doc.rootElement.name.local != 'gpx') {
-      throw const FormatException('Das ist keine GPX-Datei.');
+      throw FormatException(
+        tr('Das ist keine GPX-Datei.', 'This is not a GPX file.'),
+      );
     }
     return doc;
   }
@@ -342,7 +370,9 @@ abstract final class TourFiles {
   }) {
     final text = _text(bytes);
     if (!text.startsWith('<')) {
-      throw const FormatException('Das ist keine GPX-Datei.');
+      throw FormatException(
+        tr('Das ist keine GPX-Datei.', 'This is not a GPX file.'),
+      );
     }
     final doc = _gpxDocument(text);
     // A track is the exact way, a route often only its corners.
@@ -367,7 +397,9 @@ abstract final class TourFiles {
     }
     final length = lengthOf(points);
     if (length < 50) {
-      throw const FormatException('Die Datei enthält keinen Weg.');
+      throw FormatException(
+        tr('Die Datei enthält keinen Weg.', 'The file contains no route.'),
+      );
     }
     final hints = [
       for (final l in lines) _child(l, 'type')?.toLowerCase() ?? '',
@@ -386,7 +418,7 @@ abstract final class TourFiles {
           ? name
           : fileName.isNotEmpty
           ? _nameFrom(fileName)
-          : 'Tour aus GPX-Datei',
+          : tr('Tour aus GPX-Datei', 'Tour from a GPX file'),
       sport: RegExp('hik|walk|foot').hasMatch(hints)
           ? Sport.hiking
           : RegExp('cycl|bik|ride').hasMatch(hints)
@@ -453,7 +485,7 @@ abstract final class TourFiles {
             ? name
             : fileName.isNotEmpty
             ? _nameFrom(fileName)
-            : 'Importierte Tour',
+            : tr('Importierte Tour', 'Imported tour'),
         note: child(trk, 'desc') ?? '',
         sport: type.contains('hik') || type.contains('walk')
             ? Sport.hiking
@@ -465,9 +497,13 @@ abstract final class TourFiles {
       result.add(TourData(summarize(tour, track, health), track, health));
     }
     if (result.isEmpty && untimed) {
-      throw const FormatException(
-        'Die GPX-Datei enthält keine Zeitstempel. '
-        'Öffne sie unter „Planen“ als fertige Tour.',
+      throw FormatException(
+        tr(
+          'Die GPX-Datei enthält keine Zeitstempel. '
+              'Öffne sie unter „Planen“ als fertige Tour.',
+          'The GPX file contains no times. Open it under “Plan” as a '
+              'ready-made tour.',
+        ),
       );
     }
     return result;

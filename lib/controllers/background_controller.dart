@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../language.dart';
 import '../models.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/phone_system.dart';
@@ -95,8 +96,8 @@ class BackgroundController extends ChangeNotifier {
     if (!due) return;
     _textState = state;
     final text = state == SensorState.connected && _bpm != null
-        ? 'Puls $_bpm bpm'
-        : 'Sucht den Pulssensor …';
+        ? tr('Puls $_bpm bpm', 'Heart rate $_bpm bpm')
+        : tr('Sucht den Pulssensor …', 'Looking for the heart rate sensor …');
     _textTime = now;
     if (text != _text) _show(text);
   }

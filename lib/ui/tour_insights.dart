@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../models.dart';
 import 'format.dart';
@@ -21,8 +22,11 @@ List<Insight> insightsOf(Tour tour, Iterable<Tour> all, {int? maxHeartRate}) {
         t,
   ]..sort((a, b) => b.start.compareTo(a.start));
   final (one, many) = switch (tour.sport) {
-    Sport.cycling => ('Radtour', 'Radtouren'),
-    Sport.hiking => ('Wanderung', 'Wanderungen'),
+    Sport.cycling => (
+      tr('Radtour', 'bike tour'),
+      tr('Radtouren', 'bike tours'),
+    ),
+    Sport.hiking => (tr('Wanderung', 'hike'), tr('Wanderungen', 'hikes')),
   };
   final result = <Insight>[];
   // A record among two or three tours means nothing.
@@ -31,15 +35,21 @@ List<Insight> insightsOf(Tour tour, Iterable<Tour> all, {int? maxHeartRate}) {
       final still = later.every((t) => t.distance <= tour.distance);
       result.add((
         Icons.emoji_events,
-        '${still ? 'Bisher deine' : 'Damals deine'} längste $one',
+        tr(
+          '${still ? 'Bisher deine' : 'Damals deine'} längste $one',
+          'Your longest $one ${still ? 'so far' : 'at that time'}',
+        ),
       ));
     }
     if (tour.ascent >= 50 && earlier.every((t) => t.ascent < tour.ascent)) {
       final still = later.every((t) => t.ascent <= tour.ascent);
       result.add((
         Icons.landscape,
-        '${still ? 'Bisher deine' : 'Damals deine'} $one mit dem meisten '
-            'Anstieg',
+        tr(
+          '${still ? 'Bisher deine' : 'Damals deine'} $one mit dem meisten '
+              'Anstieg',
+          'Your $one with the most ascent ${still ? 'so far' : 'at that time'}',
+        ),
       ));
     }
     final last = earlier.take(10);
@@ -49,9 +59,14 @@ List<Insight> insightsOf(Tour tour, Iterable<Tour> all, {int? maxHeartRate}) {
     if (tour.averageSpeed > 0 && faster.abs() * 3.6 >= 0.5) {
       result.add((
         Icons.speed,
-        'Im Schnitt ${formatSpeed(faster.abs())} '
-            '${faster > 0 ? 'schneller' : 'langsamer'} als auf den '
-            '${last.length} $many davor',
+        tr(
+          'Im Schnitt ${formatSpeed(faster.abs())} '
+              '${faster > 0 ? 'schneller' : 'langsamer'} als auf den '
+              '${last.length} $many davor',
+          'On average ${formatSpeed(faster.abs())} '
+              '${faster > 0 ? 'faster' : 'slower'} than on the ${last.length} '
+              '$many before',
+        ),
       ));
     }
   }
@@ -74,12 +89,29 @@ String? _mainZone(Tour tour, int? maxHeartRate) {
   );
   final share = (100 * times[zone.index].inSeconds / total).round();
   final effect = switch (zone) {
-    HeartZone.below || HeartZone.veryLight => 'locker und gut zur Erholung',
-    HeartZone.light => 'gut für die Grundlagenausdauer',
-    HeartZone.moderate => 'gut für die Ausdauer',
-    HeartZone.hard => 'anstrengend und gut für das Tempo',
-    HeartZone.maximum => 'sehr hart, gönn dir danach Ruhe',
+    HeartZone.below || HeartZone.veryLight => tr(
+      'locker und gut zur Erholung',
+      'easy and good for recovery',
+    ),
+    HeartZone.light => tr(
+      'gut für die Grundlagenausdauer',
+      'good for basic endurance',
+    ),
+    HeartZone.moderate => tr('gut für die Ausdauer', 'good for endurance'),
+    HeartZone.hard => tr(
+      'anstrengend und gut für das Tempo',
+      'exhausting and good for your speed',
+    ),
+    HeartZone.maximum => tr(
+      'sehr hart, gönn dir danach Ruhe',
+      'very hard, take a rest afterwards',
+    ),
   };
-  final name = zone == HeartZone.below ? 'unter Zone 1' : 'in ${zone.title}';
-  return '$share % der Zeit $name: $effect';
+  final name = zone == HeartZone.below
+      ? tr('unter Zone 1', 'below zone 1')
+      : 'in ${zone.title}';
+  return tr(
+    '$share % der Zeit $name: $effect',
+    '$share% of the time $name: $effect',
+  );
 }

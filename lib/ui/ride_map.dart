@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/user_settings.dart';
+import '../language.dart';
 import '../models.dart';
 import '../services.dart';
 import 'classic_map.dart';
@@ -164,7 +165,11 @@ class RideMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!ready) return const MapCover(text: 'Suche deinen Standort …');
+    if (!ready) {
+      return MapCover(
+        text: tr('Suche deinen Standort …', 'Looking for your location …'),
+      );
+    }
     final settings = Services.of(context).settings;
     return ListenableBuilder(
       listenable: settings,

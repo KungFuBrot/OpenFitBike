@@ -450,7 +450,7 @@ void main() {
       await tester.tap(find.text('Speichern'));
       await tester.pumpAndSettle();
       expect(find.text('Schöne Badestelle'), findsOneWidget);
-      await tester.pageBack();
+      await goBack(tester);
       await tester.pumpAndSettle();
       expect(find.text('Alltag'), findsOneWidget);
       await tester.tap(find.text('Favoriten (1)'));
@@ -546,14 +546,16 @@ void main() {
             ),
         ];
       await show(tester);
-      expect(find.text('Health Connect verbinden'), findsOneWidget);
+      expect(find.text('Kein Fitness-Tracker verbunden'), findsOneWidget);
+      expect(find.textContaining('Gesundheitsdaten sind'), findsOneWidget);
+      expect(find.text('Noch kein Puls.'), findsNothing);
       expect(find.text('Schritte'), findsNothing);
       expect(find.text('Ruhepuls'), findsNothing);
 
       health.state = HealthAccess.granted;
       await tester.tap(find.text('Zugriff erlauben'));
       await tester.pumpAndSettle();
-      expect(find.text('Health Connect verbinden'), findsNothing);
+      expect(find.text('Kein Fitness-Tracker verbunden'), findsNothing);
       expect(find.text('Ruhepuls'), findsOneWidget);
       expect(find.text('Schritte'), findsOneWidget);
       await tester.scrollUntilVisible(
@@ -566,13 +568,14 @@ void main() {
       health.samples = [];
       await services.live.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Noch keine Werte'), findsOneWidget);
+      expect(find.text('Kein Fitness-Tracker verbunden'), findsOneWidget);
+      expect(find.text('Tracker einrichten'), findsOneWidget);
       expect(find.text('Schritte'), findsNothing);
 
       health.state = HealthAccess.notGranted;
       await services.live.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('Health Connect verbinden'), findsOneWidget);
+      expect(find.text('Kein Fitness-Tracker verbunden'), findsOneWidget);
       services.live.pause();
     });
   });

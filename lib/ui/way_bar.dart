@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../models.dart';
+import 'format.dart';
 import 'ride_map.dart';
 
 /// What the colours on a route mean.
@@ -76,8 +78,8 @@ class WayBar extends StatelessWidget {
           spacing: 8,
           children: [
             for (final (value, text) in [
-              (RouteColors.ways, 'Wegart'),
-              (RouteColors.ground, 'Untergrund'),
+              (RouteColors.ways, tr('Wegart', 'Kind of way')),
+              (RouteColors.ground, tr('Untergrund', 'Ground')),
             ])
               ChoiceChip(
                 visualDensity: VisualDensity.compact,
@@ -130,7 +132,7 @@ class WayBar extends StatelessWidget {
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      '$label ${part < 0.01 ? '<1' : (part * 100).round()} %',
+                      '$label ${formatPercent(part < 0.01 ? '<1' : '${(part * 100).round()}')}',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),

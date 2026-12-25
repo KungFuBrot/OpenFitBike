@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/user_settings.dart';
+import '../language.dart';
 import '../logic/effort.dart';
 import '../models.dart';
 import '../services.dart';
@@ -20,7 +21,7 @@ class SettingsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: 'Einstellungen und Körperdaten',
+    tooltip: tr('Einstellungen und Körperdaten', 'Settings and body data'),
     onPressed: () => openSettings(context),
     icon: const Icon(Icons.settings_outlined),
   );
@@ -34,13 +35,13 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = Services.of(context).settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('Einstellungen')),
+      appBar: AppBar(title: Text(tr('Einstellungen', 'Settings'))),
       body: ListenableBuilder(
         listenable: settings,
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const _Title('Darstellung'),
+            _Title(tr('Darstellung', 'Appearance')),
             SegmentedButton<Appearance>(
               showSelectedIcon: false,
               segments: [
@@ -52,7 +53,23 @@ class SettingsScreen extends StatelessWidget {
                   settings.update((s) => s.appearance = a.single),
             ),
             const SizedBox(height: 24),
-            const _Title('Karte'),
+            _Title(tr('Sprache', 'Language')),
+            SegmentedButton<Language?>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: null,
+                  label: Text(tr('Wie Handy', 'System')),
+                ),
+                for (final l in Language.values)
+                  ButtonSegment(value: l, label: Text(l.label)),
+              ],
+              selected: {settings.chosenLanguage},
+              onSelectionChanged: (l) =>
+                  settings.update((s) => s.chosenLanguage = l.single),
+            ),
+            const SizedBox(height: 24),
+            _Title(tr('Karte', 'Map')),
             SegmentedButton<MapKind>(
               showSelectedIcon: false,
               segments: [
@@ -69,18 +86,19 @@ class SettingsScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 24),
-            const _Title('Gesundheitsdaten'),
+            _Title(tr('Gesundheitsdaten', 'Health data')),
             Card(
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   ListTile(
                     leading: const Icon(Icons.bluetooth),
-                    title: const Text('Pulssensor'),
+                    title: Text(tr('Pulssensor', 'Heart rate sensor')),
                     subtitle: StreamBuilder(
                       stream: Services.of(context).sensor.states,
                       builder: (context, _) => Text(
-                        Services.of(context).sensor.name ?? 'Keiner verbunden',
+                        Services.of(context).sensor.name ??
+                            tr('Keiner verbunden', 'None connected'),
                       ),
                     ),
                     trailing: const Icon(Icons.chevron_right),
@@ -95,8 +113,12 @@ class SettingsScreen extends StatelessWidget {
                         title: const Text('Health Connect'),
                         subtitle: Text(
                           !live.connected
-                              ? 'Nicht verbunden'
-                              : live.tracker?.text ?? 'Verbunden',
+                              ? tr(
+                                  'Kein Fitness-Tracker verbunden',
+                                  'No fitness tracker connected',
+                                )
+                              : live.tracker?.text ??
+                                    tr('Verbunden', 'Connected'),
                         ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => openHealthCheck(context),
@@ -107,10 +129,15 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
-            const _Title('Körperdaten'),
-            const Text(
-              'Damit schätzt die App Kalorien, Leistung und Pulszonen. Alles '
-              'bleibt auf dem Handy, und jede Angabe ist freiwillig.',
+            _Title(tr('Körperdaten', 'Body data')),
+            Text(
+              tr(
+                'Damit schätzt die App Kalorien, Leistung und Pulszonen. Alles '
+                    'bleibt auf dem Handy, und jede Angabe ist freiwillig.',
+                'The app uses this to estimate calories, power and heart rate '
+                    'zones. Everything stays on the phone, and every entry is '
+                    'optional.',
+              ),
             ),
             const SizedBox(height: 16),
             _Weight(settings),
@@ -125,9 +152,9 @@ class SettingsScreen extends StatelessWidget {
   }
 
   List<Widget> _person(BuildContext context, UserSettings settings) => [
-    _Title('Person'),
+    const _Title('Person'),
     _NumberField(
-      label: 'Größe',
+      label: tr('Größe', 'Height'),
       unit: 'cm',
       value: settings.height,
       low: 100,
@@ -135,16 +162,19 @@ class SettingsScreen extends StatelessWidget {
       onChanged: (v) => settings.update((s) => s.height = v?.round()),
     ),
     _NumberField(
-      label: 'Geburtsjahr',
+      label: tr('Geburtsjahr', 'Year of birth'),
       value: settings.birthYear,
       low: DateTime.now().year - 110,
       high: DateTime.now().year - 5,
       onChanged: (v) => settings.update((s) => s.birthYear = v?.round()),
     ),
     _NumberField(
-      label: 'Gemessener Maximalpuls',
+      label: tr('Gemessener Maximalpuls', 'Measured maximum heart rate'),
       unit: 'bpm',
-      helper: 'Nur wenn bekannt. Sonst schätzt ihn die App aus dem Alter.',
+      helper: tr(
+        'Nur wenn bekannt. Sonst schätzt ihn die App aus dem Alter.',
+        'Only if you know it. Otherwise the app estimates it from your age.',
+      ),
       value: settings.measuredMaxHeartRate,
       low: 100,
       high: 230,
@@ -154,8 +184,11 @@ class SettingsScreen extends StatelessWidget {
     const SizedBox(height: 4),
     DropdownMenu<Sex>(
       key: ValueKey(settings.sex),
-      label: const Text('Geschlecht'),
-      helperText: 'Die Kalorienformel unterscheidet danach.',
+      label: Text(tr('Geschlecht', 'Sex')),
+      helperText: tr(
+        'Die Kalorienformel unterscheidet danach.',
+        'The formula for calories depends on it.',
+      ),
       expandedInsets: EdgeInsets.zero,
       requestFocusOnTap: false,
       initialSelection: settings.sex,
@@ -167,13 +200,19 @@ class SettingsScreen extends StatelessWidget {
   ];
 
   List<Widget> _bike(BuildContext context, UserSettings settings) => [
-    _Title('Fahrrad'),
+    _Title(tr('Fahrrad', 'Bike')),
     DropdownMenu<BikeKind>(
       key: ValueKey(settings.bike),
-      label: const Text('Zuletzt benutzt'),
+      label: Text(tr('Zuletzt benutzt', 'Used last')),
       helperText: settings.bike.hasMotor
-          ? 'Mit Motor lässt sich deine Leistung nicht schätzen.'
-          : 'Beim Start und in jeder Tour kannst du ein anderes wählen.',
+          ? tr(
+              'Mit Motor lässt sich deine Leistung nicht schätzen.',
+              'With a motor your power cannot be estimated.',
+            )
+          : tr(
+              'Beim Start und in jeder Tour kannst du ein anderes wählen.',
+              'You can choose another one at the start and in every tour.',
+            ),
       expandedInsets: EdgeInsets.zero,
       requestFocusOnTap: false,
       initialSelection: settings.bike,
@@ -186,11 +225,17 @@ class SettingsScreen extends StatelessWidget {
     const SizedBox(height: 16),
     _NumberField(
       key: ValueKey(('weight', settings.bike)),
-      label: 'Gewicht ${settings.bike.label} mit Gepäck',
+      label: tr(
+        'Gewicht ${settings.bike.label} mit Gepäck',
+        'Weight of ${settings.bike.label} with luggage',
+      ),
       unit: 'kg',
-      helper:
-          'Leer lassen für den üblichen Wert '
-          '(${formatNumber(settings.bike.weight)} kg)',
+      helper: tr(
+        'Leer lassen für den üblichen Wert '
+            '(${formatNumber(settings.bike.weight)} kg)',
+        'Leave empty for the usual value '
+            '(${formatNumber(settings.bike.weight)} kg)',
+      ),
       decimals: true,
       value: settings.bikeWeights[settings.bike],
       low: 4,
@@ -255,7 +300,7 @@ class _NumberFieldState extends State<_NumberField> {
     text: switch (widget.value) {
       null => '',
       final v when v == v.roundToDouble() => '${v.round()}',
-      final v => '$v'.replaceAll('.', ','),
+      final v => tr('$v'.replaceAll('.', ','), '$v'),
     },
   );
   String? _problem;
@@ -275,7 +320,10 @@ class _NumberFieldState extends State<_NumberField> {
     setState(
       () => _problem = valid
           ? null
-          : 'Bitte einen Wert von ${widget.low} bis ${widget.high} eingeben',
+          : tr(
+              'Bitte einen Wert von ${widget.low} bis ${widget.high} eingeben',
+              'Please enter a value from ${widget.low} to ${widget.high}',
+            ),
     );
   }
 
@@ -320,7 +368,12 @@ class _WeightState extends State<_Weight> {
   void _add() {
     final value = parseNumber(_text.text);
     if (value == null || value < 25 || value > 300) {
-      setState(() => _problem = 'Bitte einen Wert von 25 bis 300 eingeben');
+      setState(
+        () => _problem = tr(
+          'Bitte einen Wert von 25 bis 300 eingeben',
+          'Please enter a value from 25 to 300',
+        ),
+      );
       return;
     }
     widget.settings.addWeights([BodyWeight(DateTime.now(), value)]);
@@ -338,7 +391,7 @@ class _WeightState extends State<_Weight> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Title('Gewicht'),
+        _Title(tr('Gewicht', 'Weight')),
         if (weight != null)
           Text(
             '${formatNumber(weight)} kg',
@@ -359,7 +412,7 @@ class _WeightState extends State<_Weight> {
                 inputFormatters: [_decimal],
                 onSubmitted: (_) => _add(),
                 decoration: InputDecoration(
-                  labelText: 'Gewicht heute',
+                  labelText: tr('Gewicht heute', 'Weight today'),
                   suffixText: 'kg',
                   errorText: _problem,
                   border: const OutlineInputBorder(),
@@ -370,14 +423,14 @@ class _WeightState extends State<_Weight> {
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
               onPressed: _add,
-              child: const Text('Eintragen'),
+              child: Text(tr('Eintragen', 'Add')),
             ),
           ],
         ),
         if (entries.length > 1) ...[
           const SizedBox(height: 16),
           LineChart(
-            label: 'Gewicht',
+            label: tr('Gewicht', 'Weight'),
             color: ChartColors.weight(context),
             maxGap: double.infinity,
             points: [
@@ -397,7 +450,7 @@ class _WeightState extends State<_Weight> {
             title: Text('${formatNumber(w.kilograms)} kg'),
             subtitle: Text(formatDate(w.time)),
             trailing: IconButton(
-              tooltip: 'Eintrag löschen',
+              tooltip: tr('Eintrag löschen', 'Delete entry'),
               onPressed: () => widget.settings.removeWeight(w),
               icon: const Icon(Icons.close, size: 20),
             ),

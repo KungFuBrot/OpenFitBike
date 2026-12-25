@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:openfitbike/language.dart';
 import 'package:openfitbike/logic/given_tour.dart';
 import 'package:openfitbike/logic/surroundings.dart';
 import 'package:openfitbike/models.dart';
@@ -137,7 +138,7 @@ void main() {
       });
       expect(facts.text, 'Rund um den See');
       expect(facts.sign, 'weißer Blitz auf rotem Quadrat');
-      expect(facts.article, 'Seeweg (Harz)');
+      expect(facts.articles, {Language.german: 'Seeweg (Harz)'});
       expect(facts.wikidata, 'Q1');
     });
 
@@ -150,7 +151,7 @@ void main() {
       });
       expect(facts.text, isEmpty);
       expect(facts.sign, isEmpty);
-      expect(facts.article, isNull);
+      expect(facts.articles, isEmpty);
     });
 
     test('opens only pages of the web', () {
@@ -257,6 +258,27 @@ void main() {
       // Wikipedia searches ten kilometres at most.
       final long = areasAlong([_at(0), _at(200000)], reach: 500, most: 4);
       expect(long.map((a) => a.radius), everyElement(10000));
+    });
+
+    test('knows in English what is worth a stop', () {
+      language = Language.english;
+      addTearDown(() => language = Language.german);
+      final pages = <String, Map<String, dynamic>>{
+        'Burg': {'description': 'Castle in the town of Wernigerode'},
+        'Ort': {'description': 'Town in Saxony-Anhalt, Germany'},
+        'Halt': {'description': 'Railway station in Germany'},
+        'See': {'description': 'Lake in Germany'},
+      };
+      final sights = chooseSights(
+        [
+          for (final (i, title) in pages.keys.indexed)
+            (title: title, along: 100.0 * i, away: 10),
+        ],
+        pages,
+        length: 1000,
+        most: 4,
+      );
+      expect(sights.map((s) => s.title), ['Burg', 'See']);
     });
 
     test('picks what is worth a stop, from the whole way', () {
@@ -413,11 +435,41 @@ void main() {
       const byNumber = WayFacts(id: 1, wikidata: 'Q1');
       expect(await text(byNumber), 'Der Seeweg führt um den See (Harz).');
       expect(await text(const WayFacts(id: 1, wikidata: 'Q2')), isNull);
-      expect(await text(const WayFacts(id: 1, article: 'Weg')), isNull);
-      expect(await text(const WayFacts(id: 1, article: 'Fehlt')), isNull);
+      for (final title in ['Weg', 'Fehlt']) {
+        final facts = WayFacts(id: 1, articles: {Language.german: title});
+        expect(await text(facts), isNull, reason: title);
+      }
       final asked = wiki.asked.length;
       expect(await text(const WayFacts(id: 1)), isNull);
       expect(wiki.asked, hasLength(asked));
+    });
+
+    test('prefers English articles in English', () async {
+      language = Language.english;
+      addTearDown(() => language = Language.german);
+      final wiki = FakeWiki(
+        articles: {
+          'Seeweg': {'extract': 'Der Seeweg.'},
+          'Lake Trail': {'extract': 'The Lake Trail.'},
+        },
+      );
+      final service = guide(wiki);
+      Future<Article?> about(Map<String, dynamic> tags) =>
+          service.aboutWay(WayFacts.fromTags(1, tags), wanted: _always);
+      final english = await about({
+        'wikipedia': 'de:Seeweg',
+        'wikipedia:en': 'Lake Trail',
+      });
+      expect(english!.text, 'The Lake Trail.');
+      expect(english.url.host, 'en.wikipedia.org');
+      // Many ways only have a German one.
+      final german = await about({'wikipedia': 'de:Seeweg', 'wikidata': 'Q1'});
+      expect(german!.text, 'Der Seeweg.');
+      expect(german.url.host, 'de.wikipedia.org');
+
+      await service.along(line, facts, wanted: _always);
+      final hosts = wiki.asked.map((u) => u.host).toSet();
+      expect(hosts, contains('en.wikipedia.org'));
     });
 
     test('waits when it is told to', () async {

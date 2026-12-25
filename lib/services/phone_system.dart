@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../language.dart';
+
 /// What the app asks of Android itself.
 abstract class PhoneSystem {
   /// While [alive], swiping the app away does not end it.
@@ -27,7 +29,21 @@ class AndroidSystem implements PhoneSystem {
       _system.invokeMethod<void>('keepAlive', alive);
   @override
   Future<void> showPulse(String? text) =>
-      _system.invokeMethod<void>('showPulse', text);
+      _system.invokeMethod<void>('showPulse', switch (text) {
+        null => null,
+        // Android's own texts would follow the phone and not the app.
+        _ => {
+          'title': text,
+          'text': tr(
+            'OpenHikeAndBike empfängt den Live-Puls.',
+            'OpenHikeAndBike receives the live heart rate.',
+          ),
+          'channel': tr(
+            'Live-Puls im Hintergrund',
+            'Live heart rate in the background',
+          ),
+        },
+      });
   @override
   Future<bool> batteryUnrestricted() async =>
       await _system.invokeMethod<bool>('batteryUnrestricted') ?? true;

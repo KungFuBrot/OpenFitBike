@@ -1,10 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/services/heart_rate_sensor.dart';
 import 'package:openfitbike/services/location_source.dart';
 import 'package:openfitbike/services/step_source.dart';
+
+/// Flutter's own `pageBack` only knows the English button.
+Future<void> goBack(WidgetTester tester) =>
+    tester.tap(find.byType(BackButton).hitTestable());
 
 final t0 = DateTime(2026, 6, 1, 10);
 DateTime at(num seconds) =>

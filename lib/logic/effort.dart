@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../language.dart';
 import '../models.dart';
 import 'geo.dart';
 
@@ -7,12 +8,14 @@ import 'geo.dart';
 // need the body weight and are always shown as estimates.
 
 enum Sex {
-  female('Weiblich'),
-  male('Männlich'),
-  unknown('Keine Angabe');
+  female('Weiblich', 'Female'),
+  male('Männlich', 'Male'),
+  unknown('Keine Angabe', 'Not given');
 
-  const Sex(this.label);
-  final String label;
+  const Sex(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 }
 
 /// What the estimates need to know about the user at the time of a tour.

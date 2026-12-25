@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'controllers/user_settings.dart';
+import 'language.dart';
 import 'services.dart';
 import 'ui/analysis_screen.dart';
 import 'ui/live_screen.dart';
@@ -14,21 +15,57 @@ import 'ui/screen_on.dart';
 import 'ui/swipe_tabs.dart';
 import 'ui/tours_screen.dart';
 
-class OpenHikeAndBikeApp extends StatelessWidget {
+class OpenHikeAndBikeApp extends StatefulWidget {
   const OpenHikeAndBikeApp({super.key, required this.services});
   final AppServices services;
 
   @override
+  State<OpenHikeAndBikeApp> createState() => _OpenHikeAndBikeAppState();
+}
+
+class _OpenHikeAndBikeAppState extends State<OpenHikeAndBikeApp> {
+  late final _settings = widget.services.settings;
+  Language _shown = language;
+
+  /// The texts are looked up while building, so another language needs
+  /// everything built again. All pages stay open as they are.
+  void _onSettings() {
+    if (_shown == language) return;
+    _shown = language;
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _settings.addListener(_onSettings);
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_onSettings);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Services(
-    services: services,
+    services: widget.services,
     child: ListenableBuilder(
-      listenable: services.settings,
+      listenable: _settings,
       builder: (context, home) => MaterialApp(
         title: 'OpenHikeAndBike',
+        locale: Locale(language.code),
+        supportedLocales: [for (final l in Language.values) Locale(l.code)],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         debugShowCheckedModeBanner: false,
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
-        themeMode: switch (services.settings.appearance) {
+        themeMode: switch (_settings.appearance) {
           Appearance.system => ThemeMode.system,
           Appearance.light => ThemeMode.light,
           Appearance.dark => ThemeMode.dark,
@@ -132,10 +169,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _services.library.reload();
     if (recovered > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Die App wurde während einer Aufzeichnung beendet. '
-            'Die Tour ist bis dahin gespeichert.',
+            tr(
+              'Die App wurde während einer Aufzeichnung beendet. '
+                  'Die Tour ist bis dahin gespeichert.',
+              'The app was closed during a recording. The tour is saved up to '
+                  'that point.',
+            ),
           ),
         ),
       );
@@ -143,6 +184,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _services.library.completeSummaries(_services.settings.bike);
     await _services.library.refreshRecent();
   }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) =>
+      _services.settings.applyLanguage();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -188,29 +233,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.favorite_outline),
               selectedIcon: Icon(Icons.favorite),
               label: 'Live',
             ),
             NavigationDestination(
-              icon: Icon(Icons.radio_button_checked),
-              label: 'Unterwegs',
+              icon: const Icon(Icons.radio_button_checked),
+              label: tr('Unterwegs', 'Record'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.map_outlined),
-              selectedIcon: Icon(Icons.map),
-              label: 'Planen',
+              icon: const Icon(Icons.map_outlined),
+              selectedIcon: const Icon(Icons.map),
+              label: tr('Planen', 'Plan'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.history),
-              selectedIcon: Icon(Icons.history),
-              label: 'Touren',
+              icon: const Icon(Icons.history),
+              selectedIcon: const Icon(Icons.history),
+              label: tr('Touren', 'Tours'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.insights),
-              label: 'Auswertung',
+              icon: const Icon(Icons.insights),
+              label: tr('Auswertung', 'Analysis'),
             ),
           ],
         ),

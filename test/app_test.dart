@@ -70,7 +70,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('24 h'), findsOneWidget);
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -125,7 +125,7 @@ void main() {
     expect(find.textContaining('Pause seit'), findsOneWidget);
     expect(services.recorder.paused, isTrue);
     // Back on the tabs, a bar leads to the tour.
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(FocusScreen), findsNothing);
@@ -154,7 +154,7 @@ void main() {
     // Without Health Connect there is nothing to load.
     expect(find.text('Gesundheitsdaten nachladen'), findsNothing);
 
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Planen'));
     await tester.pump();
@@ -264,7 +264,7 @@ void main() {
     expect(services.settings.maxHeartRate, isNull);
     await enter('Gemessener Maximalpuls', '190');
     await enter('Geburtsjahr', '${now.year - 40}');
-    await tester.pageBack();
+    await goBack(tester);
     await tester.pumpAndSettle();
     expect(find.text('Maximalpuls 190'), findsOneWidget);
     // Both tours together: 20 min at 150 and 20 min at 100 bpm.
@@ -327,7 +327,7 @@ void main() {
     final next = UserSettings();
     await next.load();
     expect(next.appearance, Appearance.dark);
-    await tester.tap(find.text('Wie Handy'));
+    await tester.tap(find.text('Wie Handy').first);
     await tester.pumpAndSettle();
     expect(brightness(), Brightness.light);
     services.live.pause();

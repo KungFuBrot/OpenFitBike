@@ -2,14 +2,18 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services.dart';
 import '../services/heart_rate_sensor.dart';
 import 'battery_hint.dart';
 
 String sensorStateLabel(SensorState state) => switch (state) {
-  SensorState.off => 'nicht verbunden',
-  SensorState.searching => 'nicht in Reichweite, die App sucht weiter',
-  SensorState.connecting => 'verbindet …',
+  SensorState.off => tr('nicht verbunden', 'not connected'),
+  SensorState.searching => tr(
+    'nicht in Reichweite, die App sucht weiter',
+    'out of reach, the app keeps looking',
+  ),
+  SensorState.connecting => tr('verbindet …', 'connecting …'),
   SensorState.connected => 'verbunden',
 };
 
@@ -39,13 +43,17 @@ class _ChosenSensor extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              sensor.name ?? 'Pulssensor',
+              sensor.name ?? tr('Pulssensor', 'Heart rate sensor'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             StreamBuilder(
               stream: sensor.states,
-              builder: (_, _) =>
-                  Text('Pulssensor, ${sensorStateLabel(sensor.state)}'),
+              builder: (_, _) => Text(
+                tr(
+                  'Pulssensor, ${sensorStateLabel(sensor.state)}',
+                  'Heart rate sensor, ${sensorStateLabel(sensor.state)}',
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             ListenableBuilder(
@@ -54,10 +62,19 @@ class _ChosenSensor extends StatelessWidget {
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Auch bei gesperrtem Bildschirm'),
-                    subtitle: const Text(
-                      'Der Puls läuft im Hintergrund weiter und steht in '
-                      'einer Benachrichtigung. Braucht mehr Akku.',
+                    title: Text(
+                      tr(
+                        'Auch bei gesperrtem Bildschirm',
+                        'Also with the screen locked',
+                      ),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        'Der Puls läuft im Hintergrund weiter und steht in '
+                            'einer Benachrichtigung. Braucht mehr Akku.',
+                        'The heart rate goes on in the background and is shown in a '
+                            'notification. Uses more battery.',
+                      ),
                     ),
                     value: settings.backgroundPulse,
                     onChanged: (on) =>
@@ -73,7 +90,7 @@ class _ChosenSensor extends StatelessWidget {
                 Navigator.pop(context);
                 sensor.forget();
               },
-              child: const Text('Trennen'),
+              child: Text(tr('Trennen', 'Disconnect')),
             ),
           ],
         ),
@@ -115,7 +132,10 @@ class _SensorSheetState extends State<_SensorSheet> {
         _searching = false;
         _problem = e is SensorException
             ? e.message
-            : 'Die Bluetooth-Suche ist fehlgeschlagen.';
+            : tr(
+                'Die Bluetooth-Suche ist fehlgeschlagen.',
+                'The Bluetooth search failed.',
+              );
       }),
       onDone: () {
         if (mounted) setState(() => _searching = false);
@@ -146,14 +166,24 @@ class _SensorSheetState extends State<_SensorSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Pulssensor verbinden', style: theme.textTheme.titleLarge),
+            Text(
+              tr('Pulssensor verbinden', 'Connect heart rate sensor'),
+              style: theme.textTheme.titleLarge,
+            ),
             const SizedBox(height: 8),
-            const Text(
-              'Es geht jeder Brustgurt, jede Uhr und jedes Armband, das seinen '
-              'Puls über Bluetooth teilt. Bei Uhren und Armbändern musst du '
-              'das meist erst einschalten. Bei Fitbit zum Beispiel in Google '
-              'Health: oben links auf „Verbindungen“, dann das Gerät und '
-              '„Share heart rate“ (Puls teilen) wählen.',
+            Text(
+              tr(
+                'Es geht jeder Brustgurt, jede Uhr und jedes Armband, das seinen '
+                    'Puls über Bluetooth teilt. Bei Uhren und Armbändern musst du '
+                    'das meist erst einschalten. Bei Fitbit zum Beispiel in Google '
+                    'Health: oben links auf „Verbindungen“, dann das Gerät und '
+                    '„Share heart rate“ (Puls teilen) wählen.',
+                'Any chest strap, watch or band works that shares its heart '
+                    'rate over Bluetooth. On watches and bands you mostly have to '
+                    'switch that on first. For a Fitbit, for example, in Google '
+                    'Health: “Connections” at the top left, then the device and '
+                    '“Share heart rate”.',
+              ),
             ),
             const SizedBox(height: 12),
             for (final sensor in _found)
@@ -166,19 +196,19 @@ class _SensorSheetState extends State<_SensorSheet> {
             if (_problem case final problem?)
               Text(problem, style: TextStyle(color: theme.colorScheme.error)),
             if (_searching)
-              const ListTile(
+              ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: SizedBox.square(
+                leading: const SizedBox.square(
                   dimension: 24,
                   child: CircularProgressIndicator(strokeWidth: 3),
                 ),
-                title: Text('Suche läuft …'),
+                title: Text(tr('Suche läuft …', 'Searching …')),
               )
             else
               TextButton.icon(
                 onPressed: _start,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Noch einmal suchen'),
+                label: Text(tr('Noch einmal suchen', 'Search again')),
               ),
           ],
         ),

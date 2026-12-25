@@ -1,3 +1,4 @@
+import '../language.dart';
 import '../models.dart';
 
 /// Names of the sources the app fills with its own shapes.
@@ -42,7 +43,7 @@ Map<String, Object?> prepareStyle(
 }) {
   final layers = [
     for (final layer in base['layers']! as List)
-      _withGermanNames(
+      _withOwnNames(
         dark
             ? _readable((layer as Map).cast<String, Object?>())
             : (layer as Map).cast<String, Object?>(),
@@ -128,8 +129,8 @@ Map<String, Object?> _readable(Map<String, Object?> layer) {
   };
 }
 
-/// The styles prefer English names.
-Map<String, Object?> _withGermanNames(Map<String, Object?> layer) {
+/// The styles prefer English names. The app takes those of its own language.
+Map<String, Object?> _withOwnNames(Map<String, Object?> layer) {
   final layout = layer['layout'];
   if (layout is! Map || !'${layout['text-field']}'.contains('name_en')) {
     return layer;
@@ -140,7 +141,7 @@ Map<String, Object?> _withGermanNames(Map<String, Object?> layer) {
       ...layout,
       'text-field': [
         'coalesce',
-        ['get', 'name:de'],
+        ['get', 'name:${language.code}'],
         ['get', 'name:latin'],
         ['get', 'name'],
       ],

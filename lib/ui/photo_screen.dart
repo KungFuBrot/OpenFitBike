@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../language.dart';
 import '../logic/surroundings.dart';
 import '../services/tour_guide.dart';
 import 'ride_screen.dart';
@@ -14,7 +15,13 @@ Future<void> openPage(BuildContext context, Uri url) async {
     opened = false;
   }
   if (!opened && context.mounted) {
-    showProblem(context, 'Die Seite lässt sich nicht öffnen: ${url.host}');
+    showProblem(
+      context,
+      tr(
+        'Die Seite lässt sich nicht öffnen: ${url.host}',
+        'The page cannot be opened: ${url.host}',
+      ),
+    );
   }
 }
 
@@ -102,7 +109,12 @@ class _PhotoScreenState extends State<PhotoScreen> {
             backgroundColor: Colors.black,
             title: widget.photos.length < 2
                 ? null
-                : Text('${_index + 1} von ${widget.photos.length}'),
+                : Text(
+                    tr(
+                      '${_index + 1} von ${widget.photos.length}',
+                      '${_index + 1} of ${widget.photos.length}',
+                    ),
+                  ),
           ),
           body: SafeArea(
             child: Column(
@@ -151,7 +163,14 @@ class _PhotoScreenState extends State<PhotoScreen> {
           excludeFromSemantics: url != photo.small,
           semanticLabel: url == photo.small ? photo.caption : null,
           errorBuilder: (_, _, _) => url == photo.small
-              ? const Center(child: Text('Das Bild ist nicht erreichbar.'))
+              ? Center(
+                  child: Text(
+                    tr(
+                      'Das Bild ist nicht erreichbar.',
+                      'The picture cannot be loaded.',
+                    ),
+                  ),
+                )
               : const SizedBox.shrink(),
         ),
     ],
@@ -170,7 +189,7 @@ class _PhotoScreenState extends State<PhotoScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Foto: ${photo.author}',
+          tr('Foto: ${photo.author}', 'Photo: ${photo.author}'),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall,

@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
-import '../logic/given_tour.dart';
+import '../language.dart';
 import '../logic/geo.dart';
+import '../logic/given_tour.dart';
 import '../logic/surroundings.dart';
 import '../models.dart';
 import '../services.dart';
@@ -15,16 +16,18 @@ import 'photo_screen.dart';
 import 'route_thumbnail.dart';
 import 'sport_picker.dart';
 
-const busyHint =
-    'Der Dienst ist gerade stark ausgelastet. Das kann bis zu einer Minute '
-    'dauern.';
+String get busyHint => tr(
+  'Der Dienst ist gerade stark ausgelastet. Das kann bis zu einer Minute '
+      'dauern.',
+  'The service is very busy right now. This can take up to a minute.',
+);
 
 /// The length of a signposted way and what kind it is.
 List<String> factsOf(SignedWay way) => [
   // With side trips, and in towns with both sides of a street.
   '≈ ${formatDistance(way.length)}',
-  if (way.isLoop) 'Rundtour',
-  if (way.isLongDistance) 'Fernweg',
+  if (way.isLoop) tr('Rundtour', 'Round trip'),
+  if (way.isLongDistance) tr('Fernweg', 'Long-distance route'),
   if (way.isMountainBike) 'Mountainbike',
 ];
 
@@ -169,7 +172,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
         photos.isEmpty &&
         sights.isEmpty;
     return Scaffold(
-      appBar: AppBar(title: const Text('Infos und Bilder')),
+      appBar: AppBar(title: Text(tr('Infos und Bilder', 'Info and pictures'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.only(bottom: 16),
@@ -191,12 +194,15 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
             if (_problem case final problem?)
               _Hint(problem, onAgain: _load)
             else if (tour == null && _isSlow)
-              const _Hint(busyHint),
+              _Hint(busyHint),
             ..._about(context),
             if (sights.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-                child: Text('Am Weg', style: theme.textTheme.titleMedium),
+                child: Text(
+                  tr('Am Weg', 'Along the way'),
+                  style: theme.textTheme.titleMedium,
+                ),
               ),
               for (final sight
                   in _showsAllSights ? sights : sights.take(_fewSights))
@@ -208,7 +214,12 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                     alignment: Alignment.centerLeft,
                     child: TextButton(
                       onPressed: () => setState(() => _showsAllSights = true),
-                      child: Text('Alle ${sights.length} anzeigen'),
+                      child: Text(
+                        tr(
+                          'Alle ${sights.length} anzeigen',
+                          'Show all ${sights.length}',
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -222,8 +233,11 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                     const CircularProgressIndicator(),
                     Text(
                       tour == null
-                          ? 'Der Weg wird geladen …'
-                          : 'Infos und Bilder werden geladen …',
+                          ? tr('Der Weg wird geladen …', 'Loading the route …')
+                          : tr(
+                              'Infos und Bilder werden geladen …',
+                              'Loading info and pictures …',
+                            ),
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
@@ -231,13 +245,20 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
               )
             else if (_isIncomplete)
               _Hint(
-                'Wikipedia ist gerade nicht erreichbar. '
-                'Deshalb fehlen Infos und Bilder.',
+                tr(
+                  'Wikipedia ist gerade nicht erreichbar. '
+                      'Deshalb fehlen Infos und Bilder.',
+                  'Wikipedia cannot be reached right now. That is why info and '
+                      'pictures are missing.',
+                ),
                 onAgain: _load,
               )
             else if (isEmpty && _problem == null)
-              const _Hint(
-                'Zu diesem Weg ist nichts bekannt außer der Strecke.',
+              _Hint(
+                tr(
+                  'Zu diesem Weg ist nichts bekannt außer der Strecke.',
+                  'Nothing is known about this route apart from its line.',
+                ),
               ),
             _sources(context, sights.isNotEmpty),
           ],
@@ -256,7 +277,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                       ? null
                       : () => Navigator.pop(context, tour),
                   icon: const Icon(Icons.route),
-                  label: const Text('Tour planen'),
+                  label: Text(tr('Tour planen', 'Plan this tour')),
                 ),
               ),
             ),
@@ -288,7 +309,8 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                     // The line is more exact than the sum of all parts.
                     if (tour != null) formatDistance(tour.length),
                     if (way != null) ...factsOf(way).skip(tour == null ? 0 : 1),
-                    if (way == null && tour!.isLoop) 'Rundtour',
+                    if (way == null && tour!.isLoop)
+                      tr('Rundtour', 'Round trip'),
                   ].join('  ·  '),
                   style: theme.textTheme.bodyMedium,
                 ),
@@ -327,8 +349,8 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                 Icon(
                   _showsAllText ? Icons.expand_less : Icons.expand_more,
                   semanticLabel: _showsAllText
-                      ? 'Weniger anzeigen'
-                      : 'Ganzen Text anzeigen',
+                      ? tr('Weniger anzeigen', 'Show less')
+                      : tr('Ganzen Text anzeigen', 'Show the whole text'),
                   color: theme.colorScheme.primary,
                 ),
               ],
@@ -338,20 +360,20 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
       if (_facts.sign.isNotEmpty)
         ListTile(
           leading: const Icon(Icons.signpost_outlined),
-          title: const Text('Wegzeichen'),
+          title: Text(tr('Wegzeichen', 'Waymarks')),
           subtitle: Text(_facts.sign),
         ),
       if (article != null)
         ListTile(
           leading: const Icon(Icons.article_outlined),
-          title: const Text('Artikel auf Wikipedia'),
+          title: Text(tr('Artikel auf Wikipedia', 'Article on Wikipedia')),
           trailing: const Icon(Icons.open_in_new, size: 20),
           onTap: () => openPage(context, article.url),
         ),
       if (_facts.website case final url?)
         ListTile(
           leading: const Icon(Icons.public),
-          title: const Text('Website zum Weg'),
+          title: Text(tr('Website zum Weg', 'Website of the route')),
           subtitle: Text(url.host.replaceFirst('www.', '')),
           trailing: const Icon(Icons.open_in_new, size: 20),
           onTap: () => openPage(context, url),
@@ -363,9 +385,17 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
     padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
     child: Text(
       [
-        'Weg: $mapAttribution',
-        if (_article != null || hasSights) 'Texte: Wikipedia, CC BY-SA 4.0',
-        if (_surroundings?.photos.isNotEmpty ?? false) 'Fotos: Wikimedia Commons. Tippe auf ein Foto für Urheber und Lizenz.',
+        tr('Weg: $mapAttribution', 'Route: $mapAttribution'),
+        if (_article != null || hasSights)
+          tr(
+            'Texte: Wikipedia, CC BY-SA 4.0',
+            'Texts: Wikipedia, CC BY-SA 4.0',
+          ),
+        if (_surroundings?.photos.isNotEmpty ?? false)
+          tr(
+            'Fotos: Wikimedia Commons. Tippe auf ein Foto für Urheber und Lizenz.',
+            'Photos: Wikimedia Commons. Tap a photo for its author and licence.',
+          ),
       ].join('\n'),
       style: Theme.of(context).textTheme.bodySmall,
     ),
@@ -420,7 +450,7 @@ class _Hint extends StatelessWidget {
         if (onAgain != null)
           OutlinedButton(
             onPressed: onAgain,
-            child: const Text('Noch einmal versuchen'),
+            child: Text(tr('Noch einmal versuchen', 'Try again')),
           ),
       ],
     ),
@@ -437,8 +467,16 @@ class _SightTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final place = [
-      if (isLong) 'bei km ${(sight.along / 1000).round()}',
-      if (sight.away >= 100) '${(sight.away / 50).round() * 50} m abseits',
+      if (isLong)
+        tr(
+          'bei km ${(sight.along / 1000).round()}',
+          'at km ${(sight.along / 1000).round()}',
+        ),
+      if (sight.away >= 100)
+        tr(
+          '${(sight.away / 50).round() * 50} m abseits',
+          '${(sight.away / 50).round() * 50} m off the route',
+        ),
     ].join(', ');
     return ListTile(
       leading: ClipRRect(
@@ -542,9 +580,12 @@ class _SightSheetState extends State<_SightSheet> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: () => openPage(context, articleUrl(sight.title)),
+                  onPressed: () =>
+                      openPage(context, articleUrl(sight.title, language)),
                   icon: const Icon(Icons.open_in_new),
-                  label: const Text('Auf Wikipedia weiterlesen'),
+                  label: Text(
+                    tr('Auf Wikipedia weiterlesen', 'Read on at Wikipedia'),
+                  ),
                 ),
               ),
             ],

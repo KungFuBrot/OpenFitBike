@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../models.dart';
 import '../services.dart';
@@ -14,12 +15,14 @@ import 'visible_builder.dart';
 import 'zone_bars.dart';
 
 enum _Metric {
-  distance('Strecke'),
-  time('Zeit in Bewegung'),
-  ascent('Anstieg');
+  distance('Strecke', 'Distance'),
+  time('Zeit in Bewegung', 'Time moving'),
+  ascent('Anstieg', 'Ascent');
 
-  const _Metric(this.label);
-  final String label;
+  const _Metric(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 
   double of(Totals t) => switch (this) {
     distance => t.distance,
@@ -57,7 +60,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Auswertung'),
+      title: Text(tr('Auswertung', 'Analysis')),
       actions: const [SettingsButton()],
     ),
     body: VisibleBuilder(
@@ -99,7 +102,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         spacing: 8,
         children: [
           for (final (sport, label) in [
-            (null, 'Alle'),
+            (null, tr('Alle', 'All')),
             for (final s in Sport.values) (s, s.label),
           ])
             ChoiceChip(
@@ -113,14 +116,14 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       ),
       const SizedBox(height: 12),
       SectionCard(
-        title: 'Kilometer',
+        title: tr('Kilometer', 'Kilometres'),
         children: [
           StatGrid([
-            _kilometres('Heute', sums.today),
-            _kilometres('Diese Woche', sums.week),
-            _kilometres('Dieser Monat', sums.month),
-            _kilometres('Dieses Jahr', sums.year),
-            _kilometres('Insgesamt', sums.all),
+            _kilometres(tr('Heute', 'Today'), sums.today),
+            _kilometres(tr('Diese Woche', 'This week'), sums.week),
+            _kilometres(tr('Dieser Monat', 'This month'), sums.month),
+            _kilometres(tr('Dieses Jahr', 'This year'), sums.year),
+            _kilometres(tr('Insgesamt', 'Altogether'), sums.all),
           ]),
         ],
       ),
@@ -135,7 +138,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               ),
           ],
           builder: (context, menu, _) => IconButton(
-            tooltip: 'Strecke, Zeit oder Anstieg zeigen',
+            tooltip: tr(
+              'Strecke, Zeit oder Anstieg zeigen',
+              'Show distance, time or ascent',
+            ),
             visualDensity: VisualDensity.compact,
             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
             icon: const Icon(Icons.arrow_drop_down),
@@ -185,18 +191,34 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 ),
                 const SizedBox(height: 4),
                 if (now.tours.isEmpty)
-                  const Text('Keine Touren in dieser Zeit.')
+                  Text(
+                    tr(
+                      'Keine Touren in dieser Zeit.',
+                      'No tours in this period.',
+                    ),
+                  )
                 else ...[
                   StatGrid([
-                    Stat('Touren', '${now.tours.length}'),
-                    Stat('Strecke', formatDistance(now.distance)),
-                    Stat('In Bewegung', formatRoughDuration(now.moving)),
+                    Stat(tr('Touren', 'Tours'), '${now.tours.length}'),
                     Stat(
-                      'Anstieg',
+                      tr('Strecke', 'Distance'),
+                      formatDistance(now.distance),
+                    ),
+                    Stat(
+                      tr('In Bewegung', 'Moving'),
+                      formatRoughDuration(now.moving),
+                    ),
+                    Stat(
+                      tr('Anstieg', 'Ascent'),
                       '${formatNumber(now.ascent.roundToDouble())} m',
                     ),
-                    if (energy != null) Stat('Energie', formatEnergy(energy)),
-                    if (heart != null) Stat('Ø Puls', '${heart.round()} bpm'),
+                    if (energy != null)
+                      Stat(tr('Energie', 'Energy'), formatEnergy(energy)),
+                    if (heart != null)
+                      Stat(
+                        tr('Ø Puls', 'Avg. heart rate'),
+                        '${heart.round()} bpm',
+                      ),
                   ]),
                   const SizedBox(height: 16),
                   ZoneBars(now.heartSeconds),
@@ -209,7 +231,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       // Good to know for chain and tyres, but only with more than one bike.
       if (bikes.length > 1)
         SectionCard(
-          title: 'Kilometer pro Fahrrad',
+          title: tr('Kilometer pro Fahrrad', 'Kilometres per bike'),
           children: [
             StatGrid([
               for (final (bike, metres) in bikes)

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/chart_data.dart';
 import 'motion.dart';
 
@@ -114,9 +115,12 @@ class _LineChartState extends State<LineChart>
     void touch(Offset position) => setState(() => _touchX = position.dx);
     void release() => setState(() => _touchX = null);
     return Semantics(
-      label:
-          '${widget.label}, von ${widget.formatY(low)} '
-          'bis ${widget.formatY(high)}',
+      label: tr(
+        '${widget.label}, von ${widget.formatY(low)} '
+            'bis ${widget.formatY(high)}',
+        '${widget.label}, from ${widget.formatY(low)} to '
+            '${widget.formatY(high)}',
+      ),
       child: GestureDetector(
         onTapDown: (d) => touch(d.localPosition),
         onTapUp: (_) => release(),

@@ -1,21 +1,25 @@
+import '../language.dart';
 import '../models.dart';
 import 'stats.dart';
 
 /// Heart rate zones as parts of the maximum heart rate, in steps of ten
 /// percent from 50 % up. Index 0 is everything below.
 enum HeartZone {
-  below('Unter 50 %'),
-  veryLight('1 Sehr leicht'),
-  light('2 Leicht'),
-  moderate('3 Moderat'),
-  hard('4 Hart'),
-  maximum('5 Maximal');
+  below('Unter 50 %', 'Below 50%'),
+  veryLight('1 Sehr leicht', '1 Very light'),
+  light('2 Leicht', '2 Light'),
+  moderate('3 Moderat', '3 Moderate'),
+  hard('4 Hart', '4 Hard'),
+  maximum('5 Maximal', '5 Maximum');
 
-  const HeartZone(this.label);
-  final String label;
+  const HeartZone(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 
   /// For the middle of a sentence or next to a heart rate.
-  String get title => this == below ? 'Unter Zone 1' : 'Zone $label';
+  String get title =>
+      this == below ? tr('Unter Zone 1', 'Below zone 1') : 'Zone $label';
 
   static HeartZone of(num bpm, int maxHeartRate) =>
       values[((bpm * 10 / maxHeartRate).floor() - 4).clamp(0, 5)];
@@ -24,8 +28,8 @@ enum HeartZone {
   String range(int maxHeartRate) {
     int bound(int tenths) => (maxHeartRate * tenths / 10).ceil();
     return switch (this) {
-      below => 'unter ${bound(5)}',
-      maximum => 'ab ${bound(9)}',
+      below => tr('unter ${bound(5)}', 'below ${bound(5)}'),
+      maximum => tr('ab ${bound(9)}', 'from ${bound(9)}'),
       _ => '${bound(index + 4)}–${bound(index + 5) - 1}',
     };
   }
@@ -44,12 +48,14 @@ List<Duration> timeInZones(Map<int, int> heartSeconds, int maxHeartRate) {
 int estimatedMaxHeartRate(int age) => (208 - 0.7 * age).round();
 
 enum PeriodKind {
-  week('Wochen', 8),
-  month('Monate', 12),
-  year('Jahre', 5);
+  week('Wochen', 'Weeks', 8),
+  month('Monate', 'Months', 12),
+  year('Jahre', 'Years', 5);
 
-  const PeriodKind(this.label, this.shown);
-  final String label;
+  const PeriodKind(this._german, this._english, this.shown);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 
   /// Number of periods in the chart.
   final int shown;
@@ -66,34 +72,21 @@ class Period {
 
   bool contains(DateTime t) => !t.isBefore(start) && t.isBefore(end);
 
-  static const _months = [
-    'Januar',
-    'Februar',
-    'März',
-    'April',
-    'Mai',
-    'Juni',
-    'Juli',
-    'August',
-    'September',
-    'Oktober',
-    'November',
-    'Dezember',
-  ];
-
   String get shortLabel => switch (kind) {
-    PeriodKind.week => '${start.day}.${start.month}.',
-    PeriodKind.month => _months[start.month - 1].substring(0, 3),
+    // The name of the month would not fit under a bar.
+    PeriodKind.week => tr(formatDay(start), '${start.day}/${start.month}'),
+    PeriodKind.month => monthName(start.month).substring(0, 3),
     PeriodKind.year => '${start.year}',
   };
 
   String get label {
     if (kind == PeriodKind.year) return '${start.year}';
     if (kind == PeriodKind.month) {
-      return '${_months[start.month - 1]} ${start.year}';
+      return '${monthName(start.month)} ${start.year}';
     }
     final last = DateTime(end.year, end.month, end.day - 1);
-    return '${start.day}.${start.month}. bis ${last.day}.${last.month}.${last.year}';
+    final (from, to) = (formatDay(start), formatDay(last));
+    return tr('$from bis $to${last.year}', '$from to $to ${last.year}');
   }
 
   /// The last periods up to the one with [now], oldest first. Weeks start on

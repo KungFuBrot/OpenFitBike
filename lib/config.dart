@@ -2,6 +2,8 @@
 /// internet is listed here, so a service can be swapped in one place.
 library;
 
+import 'language.dart';
+
 const appVersion = '1.10.0';
 
 /// Identifies the app to the map and routing services, as their usage
@@ -11,10 +13,10 @@ const userAgent = 'OpenHikeAndBike/$appVersion';
 const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const lightStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 const darkStyleUrl = 'https://tiles.openfreemap.org/styles/dark';
-const vectorMapAttribution =
-    'OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende';
+String get vectorMapAttribution => 'OpenFreeMap © OpenMapTiles $mapAttribution';
 
-const mapAttribution = '© OpenStreetMap-Mitwirkende';
+String get mapAttribution =>
+    tr('© OpenStreetMap-Mitwirkende', '© OpenStreetMap contributors');
 
 final brouterUrl = Uri.parse('https://brouter.de/brouter');
 final brouterProfileUrl = Uri.parse('https://brouter.de/brouter/profile');
@@ -28,7 +30,8 @@ final overpassUrls = [
 ];
 
 /// Texts, places with an article, and pictures along ready-made tours.
-final wikipediaUrl = Uri.parse('https://de.wikipedia.org/w/api.php');
+Uri wikipediaUrl(Language language) =>
+    Uri.https('${language.code}.wikipedia.org', '/w/api.php');
 final commonsUrl = Uri.parse('https://commons.wikimedia.org/w/api.php');
 final wikidataUrl = Uri.parse('https://www.wikidata.org/w/api.php');
 

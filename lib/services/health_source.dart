@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:health/health.dart';
 
+import '../language.dart';
 import '../models.dart';
 
 enum HealthAccess {
@@ -27,8 +28,9 @@ class HealthOrigin {
   final String? device;
 
   String get name => device ?? app;
-  String get text =>
-      device == null || device == app ? app : '$device, über $app';
+  String get text => device == null || device == app
+      ? app
+      : tr('$device, über $app', '$device, via $app');
 }
 
 extension HealthOrigins on HealthSource {

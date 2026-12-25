@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../logic/health_info.dart';
 import '../logic/stats.dart';
@@ -83,14 +84,24 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           if (_failed)
-            const Text('Health Connect ließ sich gerade nicht lesen.')
+            Text(
+              tr(
+                'Health Connect ließ sich gerade nicht lesen.',
+                'Health Connect could not be read right now.',
+              ),
+            )
           else if (values == null)
             const Padding(
               padding: EdgeInsets.all(48),
               child: Center(child: CircularProgressIndicator()),
             )
           else if (values.isEmpty)
-            const Text('In dieser Zeit gibt es keine Werte.')
+            Text(
+              tr(
+                'In dieser Zeit gibt es keine Werte.',
+                'There are no values in this period.',
+              ),
+            )
           else
             ..._content(context, values),
           const SizedBox(height: 16),
@@ -128,7 +139,9 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
       ),
       Text(
         isToday
-            ? (kind.isAmount ? 'Heute bisher' : 'Heute')
+            ? (kind.isAmount
+                  ? tr('Heute bisher', 'Today so far')
+                  : tr('Heute', 'Today'))
             : formatDate(last.day),
       ),
       if (assessment != null) ...[
@@ -138,17 +151,22 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
       const SizedBox(height: 16),
       SegmentedButton<int>(
         showSelectedIcon: false,
-        segments: const [
-          ButtonSegment(value: 7, label: Text('7 Tage')),
-          ButtonSegment(value: 30, label: Text('30 Tage')),
-          ButtonSegment(value: 90, label: Text('90 Tage')),
+        segments: [
+          ButtonSegment(value: 7, label: Text(tr('7 Tage', '7 days'))),
+          ButtonSegment(value: 30, label: Text(tr('30 Tage', '30 days'))),
+          ButtonSegment(value: 90, label: Text(tr('90 Tage', '90 days'))),
         ],
         selected: {_days},
         onSelectionChanged: (d) => _show(d.single),
       ),
       const SizedBox(height: 16),
       if (shown.isEmpty)
-        const Text('In dieser Zeit gibt es keine Werte.')
+        Text(
+          tr(
+            'In dieser Zeit gibt es keine Werte.',
+            'There are no values in this period.',
+          ),
+        )
       else ...[
         if (kind.isAmount && _days == 7)
           _WeekBars(kind, shown)
@@ -175,24 +193,33 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
         if (assessment?.low != null && _days != 7) ...[
           const SizedBox(height: 4),
           Text(
-            'Der farbige Streifen ist der übliche Bereich.',
+            tr(
+              'Der farbige Streifen ist der übliche Bereich.',
+              'The coloured band is the usual range.',
+            ),
             style: theme.textTheme.bodySmall,
           ),
         ],
         const SizedBox(height: 8),
         StatGrid([
           Stat(
-            kind.isAmount ? 'Ø am Tag' : 'Durchschnitt',
+            kind.isAmount
+                ? tr('Ø am Tag', 'Daily average')
+                : tr('Durchschnitt', 'Average'),
             text(numbers.reduce((a, b) => a + b) / whole.length),
           ),
-          Stat('Niedrigster', text(numbers.reduce(min))),
-          Stat('Höchster', text(numbers.reduce(max))),
+          Stat(tr('Niedrigster', 'Lowest'), text(numbers.reduce(min))),
+          Stat(tr('Höchster', 'Highest'), text(numbers.reduce(max))),
         ]),
         if (weeks != null && !kind.isAmount) ...[
           const SizedBox(height: 4),
           Text(
-            'Letzte 7 Tage im Schnitt ${text(weeks.recent)}, '
-            'in den 4 Wochen davor ${text(weeks.before)}',
+            tr(
+              'Letzte 7 Tage im Schnitt ${text(weeks.recent)}, '
+                  'in den 4 Wochen davor ${text(weeks.before)}',
+              'Average of the last 7 days ${text(weeks.recent)}, of the 4 '
+                  'weeks before ${text(weeks.before)}',
+            ),
           ),
         ],
       ],
@@ -249,9 +276,11 @@ class _Verdict extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final range = switch (assessment) {
-      Assessment(:final low?, :final high?) =>
+      Assessment(:final low?, :final high?) => tr(
         ' (${formatHealthNumber(kind, low)} bis '
             '${formatHealth(kind, high)})',
+        ' (${formatHealthNumber(kind, low)} to ${formatHealth(kind, high)})',
+      ),
       _ => '',
     };
     return Container(
@@ -290,10 +319,13 @@ class InfoCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final (title, text) in [
-              ('Was sagt der Wert?', info.meaning),
-              ('Was ist üblich?', info.usual),
+              (
+                tr('Was sagt der Wert?', 'What does it tell you?'),
+                info.meaning,
+              ),
+              (tr('Was ist üblich?', 'What is usual?'), info.usual),
               if (info.influences case final influences?)
-                ('Was beeinflusst ihn?', influences),
+                (tr('Was beeinflusst ihn?', 'What influences it?'), influences),
             ]) ...[
               Text(title, style: theme.textTheme.titleSmall),
               const SizedBox(height: 2),
@@ -301,9 +333,13 @@ class InfoCard extends StatelessWidget {
               const SizedBox(height: 12),
             ],
             Text(
-              'Quelle: ${info.source}. Die Werte vom Tracker sind Schätzungen '
-              'und keine Diagnose. Frag bei Beschwerden eine Ärztin oder einen '
-              'Arzt.',
+              tr(
+                'Quelle: ${info.source}. Die Werte vom Tracker sind Schätzungen '
+                    'und keine Diagnose. Frag bei Beschwerden eine Ärztin oder einen '
+                    'Arzt.',
+                'Source: ${info.source}. The values of the tracker are '
+                    'estimates and not a diagnosis. If you feel unwell, ask a doctor.',
+              ),
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -345,7 +381,7 @@ class _HeartRateScreenState extends State<HeartRateScreen> {
     final values = samples?.map((s) => s.value) ?? const <double>[];
     String bpm(double v) => '${v.round()} bpm';
     return Scaffold(
-      appBar: AppBar(title: const Text('Puls')),
+      appBar: AppBar(title: Text(tr('Puls', 'Heart rate'))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -371,10 +407,15 @@ class _HeartRateScreenState extends State<HeartRateScreen> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (samples.length < 2)
-              const Text('In dieser Zeit gibt es keine Werte.')
+              Text(
+                tr(
+                  'In dieser Zeit gibt es keine Werte.',
+                  'There are no values in this period.',
+                ),
+              )
             else ...[
               LineChart(
-                label: 'Puls',
+                label: tr('Puls', 'Heart rate'),
                 color: ChartColors.heartRate(context),
                 colorAt: (y) => heartColor(y, maximum),
                 height: 200,
@@ -393,11 +434,11 @@ class _HeartRateScreenState extends State<HeartRateScreen> {
               const SizedBox(height: 8),
               StatGrid([
                 Stat(
-                  'Durchschnitt',
+                  tr('Durchschnitt', 'Average'),
                   bpm(averageOverTime(samples) ?? values.first),
                 ),
-                Stat('Niedrigster', bpm(values.reduce(min))),
-                Stat('Höchster', bpm(values.reduce(max))),
+                Stat(tr('Niedrigster', 'Lowest'), bpm(values.reduce(min))),
+                Stat(tr('Höchster', 'Highest'), bpm(values.reduce(max))),
               ]),
               const SizedBox(height: 16),
               ZoneBars(secondsPerHeartRate(samples)),

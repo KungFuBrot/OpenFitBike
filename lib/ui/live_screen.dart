@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/live_controller.dart';
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../logic/body_signals.dart';
 import '../models.dart';
@@ -80,7 +81,7 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Gesundheit'),
+      title: Text(tr('Gesundheit', 'Health')),
       actions: const [SettingsButton()],
     ),
     body: RefreshIndicator(
@@ -91,8 +92,13 @@ class _LiveScreenState extends State<LiveScreen> {
           VisibleBuilder(
             // The heart rate itself comes every second and brings the time
             // up to date. Without a sensor the clock does.
-            listenable: Listenable.merge([_live, _clock]),
-            builder: (_) => _HeartRateCard(_live),
+            listenable: Listenable.merge([_live, _sleep, _clock]),
+            builder: (_) =>
+                _live.sensorName == null &&
+                    _live.heartRate == null &&
+                    _lacksTracker(_live, hasSleep: _sleep.last != null)
+                ? const SizedBox.shrink()
+                : _HeartRateCard(_live),
           ),
           VisibleBuilder(
             listenable: _sleep,
@@ -107,6 +113,13 @@ class _LiveScreenState extends State<LiveScreen> {
     ),
   );
 }
+
+/// Whether it is certain that no tracker delivers anything: the app may not
+/// read Health Connect, or there is nothing in it.
+bool _lacksTracker(LiveController live, {required bool hasSleep}) =>
+    live.connected
+    ? live.lastRead != null && !live.hasValues && !hasSleep
+    : live.access != null;
 
 class _HeartRateCard extends StatelessWidget {
   const _HeartRateCard(this.live);
@@ -172,12 +185,19 @@ class _HeartRateCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: Text(switch ((heart, isLive)) {
-                    (null, _) => 'Noch kein Puls.',
-                    (_, false) => 'Gemessen ${formatAge(age!)}',
-                    (final heart?, true) when maximum != null =>
+                    (null, _) => tr('Noch kein Puls.', 'No heart rate yet.'),
+                    (_, false) => tr(
+                      'Gemessen ${formatAge(age!)}',
+                      'Measured ${formatAge(age)}',
+                    ),
+                    (final heart?, true) when maximum != null => tr(
                       '${HeartZone.of(heart.value, maximum).title}, '
                           '${(100 * heart.value / maximum).round()} % vom '
                           'Maximalpuls',
+                      '${HeartZone.of(heart.value, maximum).title}, '
+                          '${(100 * heart.value / maximum).round()}% of the maximum heart '
+                          'rate',
+                    ),
                     _ => 'Live',
                   }),
                 ),
@@ -186,12 +206,17 @@ class _HeartRateCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8),
                     child: FilledButton.tonal(
                       onPressed: () => showSensorSheet(context),
-                      child: const Text('Pulssensor verbinden'),
+                      child: Text(
+                        tr('Pulssensor verbinden', 'Connect heart rate sensor'),
+                      ),
                     ),
                   ),
                 if (isLive && hrv != null)
                   Text(
-                    'HRV jetzt ${hrv.round()} ms. Aussagekräftig nur in Ruhe.',
+                    tr(
+                      'HRV jetzt ${hrv.round()} ms. Aussagekräftig nur in Ruhe.',
+                      'HRV now ${hrv.round()} ms. Only meaningful at rest.',
+                    ),
                   ),
                 if (history.length > 1) ...[
                   const SizedBox(height: 12),
@@ -200,7 +225,10 @@ class _HeartRateCard extends StatelessWidget {
                     // A tap belongs to the card and opens the page with the big chart.
                     child: IgnorePointer(
                       child: LineChart(
-                        label: 'Puls der letzten Stunde',
+                        label: tr(
+                          'Puls der letzten Stunde',
+                          'Heart rate of the last hour',
+                        ),
                         color: ChartColors.heartRate(context),
                         colorAt: (y) => heartColor(y, maximum),
                         points: history,
@@ -238,7 +266,10 @@ class _SensorButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final connected = live.sensorState == SensorState.connected;
     return IconButton(
-      tooltip: 'Pulssensor: ${sensorStateLabel(live.sensorState)}',
+      tooltip: tr(
+        'Pulssensor: ${sensorStateLabel(live.sensorState)}',
+        'Heart rate sensor: ${sensorStateLabel(live.sensorState)}',
+      ),
       onPressed: () => showSensorSheet(context),
       icon: Icon(
         connected ? Icons.bluetooth_connected : Icons.bluetooth_searching,
@@ -279,7 +310,10 @@ class _SleepCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Schlaf: ${night.score.label}',
+                          tr(
+                            'Schlaf: ${night.score.label}',
+                            'Sleep: ${night.score.label}',
+                          ),
                           style: theme.textTheme.titleMedium,
                         ),
                         Text(
@@ -288,9 +322,13 @@ class _SleepCard extends StatelessWidget {
                         ),
                         if (night.stages.isNotEmpty)
                           Text(
-                            'Tief ${formatSleep(night.timeIn(SleepStage.deep))}'
-                            '  ·  '
-                            'REM ${formatSleep(night.timeIn(SleepStage.rem))}',
+                            tr(
+                              'Tief ${formatSleep(night.timeIn(SleepStage.deep))}'
+                                  '  ·  '
+                                  'REM ${formatSleep(night.timeIn(SleepStage.rem))}',
+                              'Deep ${formatSleep(night.timeIn(SleepStage.deep))}  ·  REM '
+                                  '${formatSleep(night.timeIn(SleepStage.rem))}',
+                            ),
                             style: theme.textTheme.bodySmall,
                           ),
                       ],
@@ -307,43 +345,19 @@ class _SleepCard extends StatelessWidget {
   }
 }
 
-/// Stands in for all values while Health Connect is empty.
-class _NoValuesCard extends StatelessWidget {
-  const _NoValuesCard();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: Card(
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        leading: const Icon(Icons.watch_outlined),
-        title: const Text('Noch keine Werte'),
-        subtitle: const Text(
-          'Health Connect ist verbunden, liefert aber nichts Aktuelles. Die '
-          'App deines Trackers muss ihre Daten dorthin weitergeben. Tippe '
-          'hier für die Einrichtung.',
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => openHealthCheck(context),
-      ),
-    ),
-  );
-}
-
 /// Everything from Health Connect, in groups.
 class _Values extends StatelessWidget {
   const _Values(this.live, {required this.hasSleep});
   final LiveController live;
   final bool hasSleep;
 
-  static const _groups = [
+  static List<(String, List<HealthKind>)> get _groups => [
     (
-      'Aktivität heute',
+      tr('Aktivität heute', 'Activity today'),
       [HealthKind.steps, HealthKind.activeEnergy, HealthKind.totalEnergy],
     ),
     (
-      'Erholung',
+      tr('Erholung', 'Recovery'),
       [
         HealthKind.restingHeartRate,
         HealthKind.hrv,
@@ -353,7 +367,7 @@ class _Values extends StatelessWidget {
       ],
     ),
     (
-      'Fitness und Messungen',
+      tr('Fitness und Messungen', 'Fitness and measurements'),
       [HealthKind.vo2Max, HealthKind.systolic, HealthKind.bodyTemperature],
     ),
   ];
@@ -361,22 +375,25 @@ class _Values extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = live.values;
-    if (!live.connected) {
+    if (_lacksTracker(live, hasSleep: hasSleep)) {
       return Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: _AccessCard(live),
+        child: _NoTrackerCard(live),
       );
     }
+    if (!live.connected) return const SizedBox.shrink();
     final empty = !live.hasValues && !hasSleep;
-    if (empty && live.lastRead != null) return const _NoValuesCard();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (live.readFailed)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(4, 16, 4, 0),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
             child: Text(
-              'Lesen fehlgeschlagen. Die App versucht es gleich noch einmal.',
+              tr(
+                'Lesen fehlgeschlagen. Die App versucht es gleich noch einmal.',
+                'Reading failed. The app will try again in a moment.',
+              ),
             ),
           ),
         for (final (title, kinds) in _groups)
@@ -395,7 +412,11 @@ class _Values extends StatelessWidget {
                   // Early in the morning there are none yet, and a missing
                   // field would look forgotten.
                   else if (kind == HealthKind.steps && !empty)
-                    const HealthTile(HealthKind.steps, '–', note: 'noch keine'),
+                    HealthTile(
+                      HealthKind.steps,
+                      '–',
+                      note: tr('noch keine', 'none yet'),
+                    ),
               ]
               case final tiles when tiles.isNotEmpty)
             HealthTiles(title, tiles),
@@ -405,7 +426,7 @@ class _Values extends StatelessWidget {
             (live.moreToAllow || values.length < 4 || !hasSleep))
           TextButton(
             onPressed: () => openHealthCheck(context),
-            child: const Text('Warum fehlen Werte?'),
+            child: Text(tr('Warum fehlen Werte?', 'Why are values missing?')),
           ),
       ],
     );
@@ -435,7 +456,7 @@ class _Origin extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Werte von ${tracker.text}',
+              tr('Werte von ${tracker.text}', 'Values from ${tracker.text}'),
               style: theme.textTheme.bodySmall?.copyWith(color: faint),
             ),
           ),
@@ -445,58 +466,115 @@ class _Origin extends StatelessWidget {
   }
 }
 
-/// Asks for the access to Health Connect.
-class _AccessCard extends StatelessWidget {
-  const _AccessCard(this.live);
+/// Tells that no tracker is connected and that this is why values are missing.
+/// Leads to what has to be done.
+class _NoTrackerCard extends StatelessWidget {
+  const _NoTrackerCard(this.live);
   final LiveController live;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final (String text, Widget? button) = switch (live.access) {
+      HealthAccess.unavailable => (
+        tr(
+          'Auf diesem Gerät gibt es kein Health Connect, aus dem die App sie '
+              'lesen könnte.',
+          'This device has no Health Connect for the app to read from.',
+        ),
+        null,
+      ),
+      HealthAccess.needsInstall => (
+        tr(
+          'Die App „Health Connect“ fehlt oder ist zu alt.',
+          'The app “Health Connect” is missing or too old.',
+        ),
+        FilledButton(
+          onPressed: live.install,
+          child: Text(tr('Installieren', 'Install')),
+        ),
+      ),
+      HealthAccess.granted => (
+        tr(
+          'Health Connect ist verbunden, liefert aber nichts Aktuelles. Die '
+              'App deines Trackers muss ihre Daten dorthin weitergeben.',
+          'Health Connect is connected but has nothing recent. The app of '
+              'your tracker has to pass its data on to it.',
+        ),
+        FilledButton(
+          onPressed: () => openHealthCheck(context),
+          child: Text(tr('Tracker einrichten', 'Set up tracker')),
+        ),
+      ),
+      _ => (
+        tr(
+          'Sie erscheinen, sobald die App sie in Health Connect lesen darf. '
+              'Welcher Tracker das ist, spielt keine Rolle. Andere Apps '
+              'bekommen dadurch keinen Zugriff.',
+          'Everything appears as soon as the app may read Health Connect. It '
+              'makes no difference which tracker you have. Other apps get no '
+              'access through this.',
+        ),
+        FilledButton(
+          onPressed: live.requestAccess,
+          child: Text(tr('Zugriff erlauben', 'Allow access')),
+        ),
+      ),
+    };
+    final hasHeart = live.sensorName != null || live.heartRate != null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
           children: [
-            Text(
-              'Health Connect verbinden',
-              style: theme.textTheme.titleMedium,
+            Row(
+              spacing: 12,
+              children: [
+                Icon(
+                  Icons.watch_off_outlined,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                Expanded(
+                  child: Text(
+                    tr(
+                      'Kein Fitness-Tracker verbunden',
+                      'No fitness tracker connected',
+                    ),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            ...switch (live.access) {
-              HealthAccess.unavailable => const [
-                Text('Auf diesem Gerät gibt es kein Health Connect.'),
+            Text(
+              '${hasHeart ? tr('Schlaf, Erholung und Schritte sind deshalb ausgeblendet.', 'That is why sleep, recovery and steps are hidden.') : tr('Gesundheitsdaten sind deshalb ausgeblendet.', 'That is why health data is hidden.')} '
+              '$text',
+            ),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                ?button,
+                if (!hasHeart)
+                  FilledButton.tonal(
+                    onPressed: () => showSensorSheet(context),
+                    child: Text(
+                      tr('Pulssensor verbinden', 'Connect heart rate sensor'),
+                    ),
+                  ),
               ],
-              HealthAccess.needsInstall => [
-                const Text('Die App „Health Connect“ fehlt oder ist zu alt.'),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: live.install,
-                  child: const Text('Installieren'),
-                ),
-              ],
-              HealthAccess.notGranted => [
-                const Text(
-                  'Schlaf, Erholung und Schritte deines Fitness-Trackers '
-                  'erscheinen hier, sobald die App sie in Health Connect lesen '
-                  'darf. Welcher Tracker das ist, spielt keine Rolle. Andere '
-                  'Apps bekommen dadurch keinen Zugriff.',
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: live.requestAccess,
-                  child: const Text('Zugriff erlauben'),
-                ),
-                const SizedBox(height: 8),
-                Text(
+            ),
+            if (live.access == HealthAccess.notGranted)
+              Text(
+                tr(
                   'Öffnet sich kein Dialog? Dann erlaube den Zugriff in den '
-                  'Android-Einstellungen unter Health Connect.',
-                  style: theme.textTheme.bodySmall,
+                      'Android-Einstellungen unter Health Connect.',
+                  'No dialog opens? Then allow the access in the Android '
+                      'settings under Health Connect.',
                 ),
-              ],
-              _ => const [Text('Wird geprüft …')],
-            },
+                style: theme.textTheme.bodySmall,
+              ),
           ],
         ),
       ),

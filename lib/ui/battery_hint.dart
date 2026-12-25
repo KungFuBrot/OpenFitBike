@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../services.dart';
 
 /// Shown while Android may stop the app in the background to save battery.
@@ -15,14 +16,20 @@ class BatteryHint extends StatelessWidget {
           ? const SizedBox.shrink()
           : Column(
               children: [
-                const Text(
-                  'Android darf die App bei gesperrtem Bildschirm anhalten, '
-                  'um Akku zu sparen. Dann fehlen Daten.',
+                Text(
+                  tr(
+                    'Android darf die App bei gesperrtem Bildschirm anhalten, '
+                        'um Akku zu sparen. Dann fehlen Daten.',
+                    'Android may stop the app while the screen is locked, to save '
+                        'battery. Then data is missing.',
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 TextButton(
                   onPressed: background.askUnrestricted,
-                  child: const Text('Dauerhaft laufen lassen'),
+                  child: Text(
+                    tr('Dauerhaft laufen lassen', 'Let it keep running'),
+                  ),
                 ),
               ],
             ),

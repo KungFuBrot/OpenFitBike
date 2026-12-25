@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../language.dart';
 import '../models.dart';
 
 /// Heart rate variability (RMSSD) in milliseconds from the times between
@@ -19,13 +20,15 @@ double? rmssd(List<int> intervals, {int least = 60}) {
 }
 
 enum SleepStage {
-  awake('Wach', HealthKind.sleepAwake),
-  rem('REM', HealthKind.sleepRem),
-  light('Leicht', HealthKind.sleepLight),
-  deep('Tief', HealthKind.sleepDeep);
+  awake('Wach', 'Awake', HealthKind.sleepAwake),
+  rem('REM', 'REM', HealthKind.sleepRem),
+  light('Leicht', 'Light', HealthKind.sleepLight),
+  deep('Tief', 'Deep', HealthKind.sleepDeep);
 
-  const SleepStage(this.label, this.kind);
-  final String label;
+  const SleepStage(this._german, this._english, this.kind);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
   final HealthKind kind;
 }
 
@@ -100,10 +103,10 @@ class SleepScore {
       : duration + calm + depth!;
 
   String get label => switch (total) {
-    >= 85 => 'Sehr gut',
-    >= 70 => 'Gut',
-    >= 50 => 'Mittel',
-    _ => 'Wenig erholsam',
+    >= 85 => tr('Sehr gut', 'Very good'),
+    >= 70 => tr('Gut', 'Good'),
+    >= 50 => tr('Mittel', 'Fair'),
+    _ => tr('Wenig erholsam', 'Not very restful'),
   };
 
   static int _points(double value, double none, double full, int points) =>

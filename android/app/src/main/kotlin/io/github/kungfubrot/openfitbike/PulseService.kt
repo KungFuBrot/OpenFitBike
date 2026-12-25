@@ -28,7 +28,7 @@ class PulseService : Service() {
     // each one is handled. The lock ends with the service.
     @SuppressLint("WakelockTimeout")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = notification(this, intent?.getStringExtra(TEXT) ?: "")
+        val notification = notification(this)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -59,21 +59,24 @@ class PulseService : Service() {
     companion object {
         private const val ID = 4720
         private const val CHANNEL = "pulse"
-        private const val TEXT = "text"
         private var running = false
 
-        /** Shows [text], or ends the service when it is null. */
-        fun show(context: Context, text: String?) {
+        /** What the notification says, in the language of the app. */
+        private var texts: Map<*, *> = emptyMap<String, String>()
+
+        /** Shows [texts], or ends the service when they are null. */
+        fun show(context: Context, texts: Map<*, *>?) {
             val service = Intent(context, PulseService::class.java)
-            if (text == null) {
+            if (texts == null) {
                 context.stopService(service)
                 return
             }
+            this.texts = texts
             if (running) {
                 val manager = manager(context)
                 // Swiped away by the user: the service goes on, and the notification stays away.
                 if (manager.activeNotifications.any { it.id == ID }) {
-                    manager.notify(ID, notification(context, text))
+                    manager.notify(ID, notification(context))
                 }
                 return
             }
@@ -86,7 +89,7 @@ class PulseService : Service() {
             }
             AppEngine.activity?.requestNotifications()
             try {
-                context.startService(service.putExtra(TEXT, text))
+                context.startService(service)
             } catch (_: IllegalStateException) {
                 // Not on the screen. The next try comes when the app is opened.
             }
@@ -95,10 +98,10 @@ class PulseService : Service() {
         private fun manager(context: Context) =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        private fun notification(context: Context, text: String): Notification {
+        private fun notification(context: Context): Notification {
             manager(context).createNotificationChannel(
                 // Low: no sound, no pop-up.
-                NotificationChannel(CHANNEL, "Live-Puls im Hintergrund", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL, "${texts["channel"]}", NotificationManager.IMPORTANCE_LOW),
             )
             val open = PendingIntent.getActivity(
                 context,
@@ -108,8 +111,8 @@ class PulseService : Service() {
             )
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(text)
-                .setContentText("OpenHikeAndBike empfängt den Live-Puls.")
+                .setContentTitle("${texts["title"]}")
+                .setContentText("${texts["text"]}")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

@@ -1,6 +1,6 @@
 # OpenHikeAndBike
 
-Android app for hiking and cycling, built with Flutter. Until version 1.8 it was called OpenFitBike. It shows live health data, records tours with GPS, guides along routes and evaluates your training. The app's texts are in German.
+Android app for hiking and cycling, built with Flutter. Until version 1.8 it was called OpenFitBike. It shows live health data, records tours with GPS, guides along routes and evaluates your training. The app speaks English and German.
 
 **Status:** early version. Map, live heart rate, also with a locked screen, and the values from Health Connect work on a phone with a Fitbit Air. Recording with the screen off is not confirmed there yet.
 
@@ -18,6 +18,7 @@ Android app for hiking and cycling, built with Flutter. Until version 1.8 it was
 - **Body data:** weight log, height, age and bike. Optional, for the estimates. They stay on the phone.
 - **Map:** sharp vector map with highlighted cycle paths or trails, tilted while navigating. The classic OpenStreetMap map is a choice in the settings.
 - **Dark mode:** follows the phone or your own choice, with a dark map.
+- **Languages:** English and German, also for the names on the map and the texts from Wikipedia. Follows the phone or your own choice.
 
 ## Install
 
@@ -41,9 +42,11 @@ Any tracker works. Health data takes two ways into the app, and you can use one 
 
 For a Fitbit, both are in Google Health under Connections: your device → Share heart rate, and Partner apps → Sync your favorite health apps → Set up. Tested with a Fitbit Air only.
 
+**No tracker connected?** The live page says so and hides the health data.
+
 **Values missing?** Tap "Health Connect" in the settings. It shows what is there of each kind, and which device it comes from. Google Health does not pass on oxygen, active calories and blood pressure.
 
-**Gaps with the screen off?** Tap the Bluetooth icon on the live page and "Dauerhaft laufen lassen", so that Android does not stop the app to save battery.
+**Gaps with the screen off?** Tap the Bluetooth icon on the live page and "Let it keep running", so that Android does not stop the app to save battery.
 
 **Who can read the data?** Health Connect keeps it on the phone and asks for each app separately. Under "App permissions" there you can take the access from every other app. OpenHikeAndBike only reads, and sends no health data to the internet.
 
@@ -66,4 +69,4 @@ Try it in a browser with simulated sensors:
 flutter run -d chrome --dart-define=DEMO=true
 ```
 
-How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de), [Photon](https://photon.komoot.io) and [Overpass](https://overpass-api.de). Texts and photos of tours come from [Wikipedia](https://de.wikipedia.org) (CC BY-SA 4.0) and [Wikimedia Commons](https://commons.wikimedia.org) (author and licence next to each photo).
+How it works inside: [docs/development.md](docs/development.md). Maps and routes use [OpenStreetMap](https://www.openstreetmap.org/copyright) data, [OpenFreeMap](https://openfreemap.org) with [OpenMapTiles](https://www.openmaptiles.org), [BRouter](https://brouter.de), [Photon](https://photon.komoot.io) and [Overpass](https://overpass-api.de). Texts and photos of tours come from [Wikipedia](https://www.wikipedia.org) (CC BY-SA 4.0) and [Wikimedia Commons](https://commons.wikimedia.org) (author and licence next to each photo).

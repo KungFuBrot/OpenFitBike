@@ -1,5 +1,6 @@
 import 'package:latlong2/latlong.dart';
 
+import 'language.dart';
 import 'logic/pauses.dart';
 
 export 'logic/pauses.dart';
@@ -7,43 +8,54 @@ export 'logic/pauses.dart';
 /// Kind of activity.
 enum Sport {
   cycling(
-    label: 'Radfahren',
-    tourLabel: 'Radtour',
-    preferLabel: 'Radwege bevorzugen, auch mit Umweg',
-    waysLabel: 'Radwege',
-    pathLabel: 'Radweg',
+    label: ('Radfahren', 'Cycling'),
+    tourLabel: ('Radtour', 'Bike tour'),
+    preferLabel: (
+      'Radwege bevorzugen, auch mit Umweg',
+      'Prefer cycle paths, even with a detour',
+    ),
+    waysLabel: ('Radwege', 'Cycle paths'),
+    pathLabel: ('Radweg', 'Cycle path'),
     minMovingSpeed: 0.8,
     minHeadingSpeed: 1.2,
     announceAt: 60,
   ),
   hiking(
-    label: 'Wandern',
-    tourLabel: 'Wanderung',
-    preferLabel: 'Wanderwege bevorzugen',
-    waysLabel: 'Wanderwege',
-    pathLabel: 'Fußweg',
+    label: ('Wandern', 'Hiking'),
+    tourLabel: ('Wanderung', 'Hike'),
+    preferLabel: ('Wanderwege bevorzugen', 'Prefer hiking trails'),
+    waysLabel: ('Wanderwege', 'Hiking trails'),
+    pathLabel: ('Fußweg', 'Footpath'),
     minMovingSpeed: 0.3,
     minHeadingSpeed: 0.6,
     announceAt: 25,
   );
 
   const Sport({
-    required this.label,
-    required this.tourLabel,
-    required this.preferLabel,
-    required this.waysLabel,
-    required this.pathLabel,
+    required this._label,
+    required this._tourLabel,
+    required this._preferLabel,
+    required this._waysLabel,
+    required this._pathLabel,
     required this.minMovingSpeed,
     required this.minHeadingSpeed,
     required this.announceAt,
   });
-  final String label;
-  final String tourLabel;
+
+  // In German and English.
+  final (String, String) _label;
+  final (String, String) _tourLabel;
+  final (String, String) _preferLabel;
+  final (String, String) _waysLabel;
+  final (String, String) _pathLabel;
+
+  String get label => tr(_label.$1, _label.$2);
+  String get tourLabel => tr(_tourLabel.$1, _tourLabel.$2);
 
   /// The switch for routes on [pathLabel].
-  final String preferLabel;
-  final String waysLabel;
-  final String pathLabel;
+  String get preferLabel => tr(_preferLabel.$1, _preferLabel.$2);
+  String get waysLabel => tr(_waysLabel.$1, _waysLabel.$2);
+  String get pathLabel => tr(_pathLabel.$1, _pathLabel.$2);
 
   /// Metres per second. Slower counts as a rest.
   final double minMovingSpeed;
@@ -61,19 +73,40 @@ enum Sport {
 /// Kinds of bikes with usual values for air drag (drag area in square metres),
 /// rolling resistance and weight in kilograms. Assumptions, not measurements.
 enum BikeKind {
-  road('Rennrad', dragArea: 0.36, rolling: 0.005, weight: 9),
-  gravel('Gravelbike', dragArea: 0.42, rolling: 0.008, weight: 11),
-  trekking('Trekkingrad', dragArea: 0.55, rolling: 0.007, weight: 16),
-  mountain('Mountainbike', dragArea: 0.56, rolling: 0.012, weight: 14),
-  electric('E-Bike', dragArea: 0.55, rolling: 0.008, weight: 25);
+  road('Rennrad', 'Road bike', dragArea: 0.36, rolling: 0.005, weight: 9),
+  gravel(
+    'Gravelbike',
+    'Gravel bike',
+    dragArea: 0.42,
+    rolling: 0.008,
+    weight: 11,
+  ),
+  trekking(
+    'Trekkingrad',
+    'Trekking bike',
+    dragArea: 0.55,
+    rolling: 0.007,
+    weight: 16,
+  ),
+  mountain(
+    'Mountainbike',
+    'Mountain bike',
+    dragArea: 0.56,
+    rolling: 0.012,
+    weight: 14,
+  ),
+  electric('E-Bike', 'E-bike', dragArea: 0.55, rolling: 0.008, weight: 25);
 
   const BikeKind(
-    this.label, {
+    this._german,
+    this._english, {
     required this.dragArea,
     required this.rolling,
     required this.weight,
   });
-  final String label;
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
   final double dragArea;
   final double rolling;
   final double weight;
@@ -84,27 +117,29 @@ enum BikeKind {
 
 /// Health values the app reads.
 enum HealthKind {
-  heartRate('Puls', 'bpm'),
-  restingHeartRate('Ruhepuls', 'bpm'),
-  hrv('HRV (RMSSD)', 'ms'),
-  oxygen('Sauerstoff', '%'),
-  respiratoryRate('Atemfrequenz', '/min'),
-  steps('Schritte', ''),
-  activeEnergy('Aktive Kalorien', 'kcal'),
-  totalEnergy('Kalorien gesamt', 'kcal'),
-  skinTemperature('Hauttemperatur', '°C'),
-  bodyTemperature('Körpertemperatur', '°C'),
-  vo2Max('VO₂max', ''),
-  systolic('Blutdruck oben', 'mmHg'),
-  diastolic('Blutdruck unten', 'mmHg'),
-  sleep('Schlaf', 'min'),
-  sleepAwake('Wach', 'min'),
-  sleepLight('Leichter Schlaf', 'min'),
-  sleepDeep('Tiefschlaf', 'min'),
-  sleepRem('REM-Schlaf', 'min');
+  heartRate('Puls', 'Heart rate', 'bpm'),
+  restingHeartRate('Ruhepuls', 'Resting pulse', 'bpm'),
+  hrv('HRV (RMSSD)', 'HRV (RMSSD)', 'ms'),
+  oxygen('Sauerstoff', 'Oxygen', '%'),
+  respiratoryRate('Atemfrequenz', 'Breathing rate', '/min'),
+  steps('Schritte', 'Steps', ''),
+  activeEnergy('Aktive Kalorien', 'Active calories', 'kcal'),
+  totalEnergy('Kalorien gesamt', 'Total calories', 'kcal'),
+  skinTemperature('Hauttemperatur', 'Skin temperature', '°C'),
+  bodyTemperature('Körpertemperatur', 'Body temperature', '°C'),
+  vo2Max('VO₂max', 'VO₂max', ''),
+  systolic('Blutdruck oben', 'Upper blood pressure', 'mmHg'),
+  diastolic('Blutdruck unten', 'Lower blood pressure', 'mmHg'),
+  sleep('Schlaf', 'Sleep', 'min'),
+  sleepAwake('Wach', 'Awake', 'min'),
+  sleepLight('Leichter Schlaf', 'Light sleep', 'min'),
+  sleepDeep('Tiefschlaf', 'Deep sleep', 'min'),
+  sleepRem('REM-Schlaf', 'REM sleep', 'min');
 
-  const HealthKind(this.label, this.unit);
-  final String label;
+  const HealthKind(this._german, this._english, this.unit);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
   final String unit;
 
   /// Amounts that belong to an interval and are added up. The other kinds are
@@ -336,21 +371,23 @@ class Place {
 }
 
 enum TurnKind {
-  straight('Geradeaus weiter'),
-  slightLeft('Leicht links halten'),
-  left('Links abbiegen'),
-  sharpLeft('Scharf links abbiegen'),
-  slightRight('Leicht rechts halten'),
-  right('Rechts abbiegen'),
-  sharpRight('Scharf rechts abbiegen'),
-  keepLeft('Links halten'),
-  keepRight('Rechts halten'),
-  uTurn('Wenden'),
-  roundabout('Im Kreisverkehr'),
-  arrive('Ziel erreicht');
+  straight('Geradeaus weiter', 'Straight on'),
+  slightLeft('Leicht links halten', 'Bear left'),
+  left('Links abbiegen', 'Turn left'),
+  sharpLeft('Scharf links abbiegen', 'Turn sharp left'),
+  slightRight('Leicht rechts halten', 'Bear right'),
+  right('Rechts abbiegen', 'Turn right'),
+  sharpRight('Scharf rechts abbiegen', 'Turn sharp right'),
+  keepLeft('Links halten', 'Keep left'),
+  keepRight('Rechts halten', 'Keep right'),
+  uTurn('Wenden', 'Turn around'),
+  roundabout('Im Kreisverkehr', 'At the roundabout'),
+  arrive('Ziel erreicht', 'Destination reached');
 
-  const TurnKind(this.label);
-  final String label;
+  const TurnKind(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 }
 
 /// What a stretch of a route is, seen from the bike or on foot.
@@ -369,26 +406,31 @@ enum WayKind {
   busy;
 
   String label(Sport sport) => switch ((this, sport)) {
-    (own, Sport.cycling) => 'Radweg',
-    (own, Sport.hiking) => 'Fuß- und Wanderweg',
-    (lane, _) => 'Radstreifen',
-    (nature, _) => 'Feld-, Wald-, Parkweg',
-    (quiet, Sport.cycling) => 'Nebenstraße',
-    (quiet, Sport.hiking) => 'Straße',
-    (busy, Sport.cycling) => 'Hauptstraße',
-    (busy, Sport.hiking) => 'Hauptstraße ohne Gehweg',
+    (own, Sport.cycling) => tr('Radweg', 'Cycle path'),
+    (own, Sport.hiking) => tr('Fuß- und Wanderweg', 'Footpath or trail'),
+    (lane, _) => tr('Radstreifen', 'Cycle lane'),
+    (nature, _) => tr('Feld-, Wald-, Parkweg', 'Track or park way'),
+    (quiet, Sport.cycling) => tr('Nebenstraße', 'Side street'),
+    (quiet, Sport.hiking) => tr('Straße', 'Street'),
+    (busy, Sport.cycling) => tr('Hauptstraße', 'Main road'),
+    (busy, Sport.hiking) => tr(
+      'Hauptstraße ohne Gehweg',
+      'Main road without a pavement',
+    ),
   };
 }
 
 enum GroundKind {
-  smooth('Glatt'),
-  fine('Feiner Kies'),
-  rough('Schotter, Erde'),
-  cobbles('Kopfsteinpflaster'),
-  unknown('Unbekannt');
+  smooth('Glatt', 'Smooth'),
+  fine('Feiner Kies', 'Fine gravel'),
+  rough('Schotter, Erde', 'Gravel, earth'),
+  cobbles('Kopfsteinpflaster', 'Cobbles'),
+  unknown('Unbekannt', 'Unknown');
 
-  const GroundKind(this.label);
-  final String label;
+  const GroundKind(this._german, this._english);
+  final String _german;
+  final String _english;
+  String get label => tr(_german, _english);
 }
 
 /// A stretch of a route on the same kind of way and ground.
@@ -427,7 +469,10 @@ class Turn {
   final int roundaboutExit;
 
   String get text => kind == TurnKind.roundabout && roundaboutExit > 0
-      ? 'Im Kreisverkehr: $roundaboutExit. Ausfahrt'
+      ? tr(
+          'Im Kreisverkehr: $roundaboutExit. Ausfahrt',
+          'At the roundabout: exit $roundaboutExit',
+        )
       : kind.label;
 }
 
@@ -438,29 +483,32 @@ class WayFacts {
     this.text = '',
     this.sign = '',
     this.website,
-    this.article,
+    this.articles = const {},
     this.wikidata,
     this.picture,
   });
 
   factory WayFacts.fromTags(int id, Map<String, dynamic> tags) {
+    final code = language.code;
     String? first(List<String> names) => names
         .map((n) => (tags[n] as String?)?.trim())
         .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
-    final text = first(['description:de', 'description']) ?? '';
-    final sign = first(['symbol:de', 'symbol']) ?? '';
-    final article = first(['wikipedia:de', 'wikipedia']);
+    final text = first(['description:$code', 'description']) ?? '';
+    final sign = first(['symbol:$code', 'symbol']) ?? '';
+    // With its language in front, like "de:Rennsteig".
+    final article = first(['wikipedia']) ?? '';
     return WayFacts(
       id: id,
       text: text == tags['name'] ? '' : text,
-      // Some are written in English.
-      sign: RegExp(r'\bon\b|_').hasMatch(sign) ? '' : sign,
+      // Some are written in code, and some in English.
+      sign: RegExp(tr(r'\bon\b|_', '_')).hasMatch(sign) ? '' : sign,
       website: _webAddress(first(['website', 'contact:website', 'url'])),
-      article: tags['wikipedia:de'] != null
-          ? article
-          : article?.startsWith('de:') ?? false
-          ? article!.substring(3)
-          : null,
+      articles: {
+        for (final l in Language.values)
+          l:
+              ?first(['wikipedia:${l.code}']) ??
+              (article.startsWith('${l.code}:') ? article.substring(3) : null),
+      },
       wikidata: first(['wikidata']),
       picture: _commonsFile(first(['wikimedia_commons', 'image'])),
     );
@@ -471,7 +519,10 @@ class WayFacts {
     text: json['text'] as String? ?? '',
     sign: json['sign'] as String? ?? '',
     website: _webAddress(json['website'] as String?),
-    article: json['article'] as String?,
+    articles: {
+      Language.german: ?json['article'] as String?,
+      Language.english: ?json['articleEn'] as String?,
+    },
     wikidata: json['wikidata'] as String?,
     picture: json['picture'] as String?,
   );
@@ -484,8 +535,8 @@ class WayFacts {
   final String sign;
   final Uri? website;
 
-  /// Its article on the German Wikipedia.
-  final String? article;
+  /// The titles of its articles on Wikipedia.
+  final Map<Language, String> articles;
   final String? wikidata;
 
   /// A file on Wikimedia Commons, without the namespace.
@@ -496,7 +547,8 @@ class WayFacts {
     if (text.isNotEmpty) 'text': text,
     if (sign.isNotEmpty) 'sign': sign,
     if (website != null) 'website': '$website',
-    if (article != null) 'article': article,
+    'article': ?articles[Language.german],
+    'articleEn': ?articles[Language.english],
     if (wikidata != null) 'wikidata': wikidata,
     if (picture != null) 'picture': picture,
   };
@@ -628,16 +680,25 @@ class PlannedRoute {
   String get tourName => given
       ? name
       : isRoundTrip
-      ? 'Rundtour über ${vias.map((v) => v.place.name).join(', ')}'
-      : '${sport.tourLabel} nach ${destination.name}';
+      ? tr(
+          'Rundtour über ${vias.map((v) => v.place.name).join(', ')}',
+          'Round trip via ${vias.map((v) => v.place.name).join(', ')}',
+        )
+      : tr(
+          '${sport.tourLabel} nach ${destination.name}',
+          '${sport.tourLabel} to ${destination.name}',
+        );
 
   static String nameFor(Place start, List<Place> vias, Place destination) {
     final over = vias.map((p) => p.name).join(', ');
     if (start.position == destination.position) {
-      return 'Rundtour ab ${start.name} über $over';
+      return tr(
+        'Rundtour ab ${start.name} über $over',
+        'Round trip from ${start.name} via $over',
+      );
     }
     return '${start.name} – ${destination.name}'
-        '${vias.isEmpty ? '' : ' über $over'}';
+        '${vias.isEmpty ? '' : tr(' über $over', ' via $over')}';
   }
 
   Map<String, Object?> toJson() => {

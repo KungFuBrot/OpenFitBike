@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../services.dart';
 import 'format.dart';
@@ -36,28 +37,42 @@ class ZoneBars extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text('Pulszonen', style: theme.textTheme.titleSmall),
+                  child: Text(
+                    tr('Pulszonen', 'Heart rate zones'),
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
                 if (maximum != null)
                   TextButton(
                     onPressed: () => openSettings(context),
-                    child: Text('Maximalpuls $maximum'),
+                    child: Text(
+                      tr('Maximalpuls $maximum', 'Maximum heart rate $maximum'),
+                    ),
                   ),
               ],
             ),
             if (maximum == null) ...[
               const SizedBox(height: 4),
-              const Text(
-                'Für die Pulszonen braucht die App deinen Maximalpuls oder '
-                'dein Geburtsjahr.',
+              Text(
+                tr(
+                  'Für die Pulszonen braucht die App deinen Maximalpuls oder '
+                      'dein Geburtsjahr.',
+                  'For the heart rate zones the app needs your maximum heart rate '
+                      'or your year of birth.',
+                ),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: () => openSettings(context),
-                child: const Text('Angeben'),
+                child: Text(tr('Angeben', 'Enter')),
               ),
             ] else if (total == Duration.zero)
-              const Text('Keine Pulsdaten vorhanden.')
+              Text(
+                tr(
+                  'Keine Pulsdaten vorhanden.',
+                  'There is no heart rate data.',
+                ),
+              )
             else
               for (final zone in HeartZone.values)
                 if (zone != HeartZone.below || times[0] > Duration.zero)
@@ -126,6 +141,6 @@ class ZoneBars extends StatelessWidget {
     final text = time.inSeconds < 60
         ? '${time.inSeconds} s'
         : formatRoughDuration(time);
-    return '$text\n$percent %';
+    return '$text\n${formatPercent('$percent')}';
   }
 }

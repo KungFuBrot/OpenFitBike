@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import '../config.dart';
+import '../language.dart';
 import '../logic/given_tour.dart';
 import '../logic/stitch.dart';
 import '../models.dart';
@@ -89,8 +90,11 @@ class TourFinder {
     // The longest ways would hold up the display for a moment.
     final tour = parts.length > 400 ? await compute(_join, job) : _join(job);
     if (tour == null) {
-      throw const RoutingException(
-        'Das ist ein Wegenetz und keine einzelne Tour.',
+      throw RoutingException(
+        tr(
+          'Das ist ein Wegenetz und keine einzelne Tour.',
+          'This is a network of routes and not a single tour.',
+        ),
       );
     }
     return tour.withFacts(way.facts);
@@ -155,9 +159,13 @@ class TourFinder {
     }
     throw RoutingException(
       offline == 2
-          ? 'Keine Internetverbindung.'
-          : 'Der Dienst für Touren ist gerade überlastet. '
-                'Bitte versuche es gleich noch einmal.',
+          ? tr('Keine Internetverbindung.', 'No internet connection.')
+          : tr(
+              'Der Dienst für Touren ist gerade überlastet. '
+                  'Bitte versuche es gleich noch einmal.',
+              'The service for tours is overloaded right now. Please try '
+                  'again in a moment.',
+            ),
     );
   }
 
@@ -208,7 +216,7 @@ List<SignedWay> parseWays(List elements, Sport sport) {
     final name =
         tags['name'] as String? ??
         (ref != null
-            ? 'Weg $ref'
+            ? tr('Weg $ref', 'Route $ref')
             : ends.isEmpty
             ? null
             : ends);

@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../config.dart';
 import '../data/memory_store.dart';
 import '../data/tour_store.dart';
+import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/stats.dart';
 import '../models.dart';
@@ -73,7 +74,7 @@ class DemoSensor implements HeartRateSensor {
   Stream<List<FoundSensor>> search() async* {
     yield const [];
     await Future<void>.delayed(const Duration(milliseconds: 800));
-    yield const [FoundSensor('demo', 'Pulsgurt (Demo)')];
+    yield [FoundSensor('demo', tr('Pulsgurt (Demo)', 'Chest strap (demo)'))];
   }
 
   @override
@@ -107,8 +108,9 @@ class DemoSensor implements HeartRateSensor {
 /// Behaves like a band that last synced a few minutes ago.
 class DemoHealth implements HealthSource {
   bool _granted = false;
-  static const _source = 'Tracker-App (Demo)';
-  static const _device = 'Fitness-Tracker (Demo)';
+  static String get _source => tr('Tracker-App (Demo)', 'Tracker app (demo)');
+  static String get _device =>
+      tr('Fitness-Tracker (Demo)', 'Fitness tracker (demo)');
   static const _syncDelay = Duration(minutes: 7);
 
   @override
@@ -391,7 +393,10 @@ Future<TourStore> demoStore() async {
     ];
     final tour = Tour(
       id: newId(),
-      name: '${sport.tourLabel} (simuliert)',
+      name: tr(
+        '${sport.tourLabel} (simuliert)',
+        '${sport.tourLabel} (simulated)',
+      ),
       sport: sport,
       bike: sport == Sport.hiking
           ? null

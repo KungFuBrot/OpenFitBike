@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../data/tour_files.dart';
+import '../language.dart';
 import '../logic/given_tour.dart';
 import '../models.dart';
 import '../services.dart';
@@ -111,9 +112,14 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     if (problem != null) throw RoutingException(problem);
     final point = await location.last() ?? await location.current();
     if (point == null) {
-      throw const RoutingException('Der Standort ist gerade nicht verfügbar.');
+      throw RoutingException(
+        tr(
+          'Der Standort ist gerade nicht verfügbar.',
+          'The location is not available right now.',
+        ),
+      );
     }
-    return Place('Mein Standort', point.position);
+    return Place(tr('Mein Standort', 'My location'), point.position);
   }
 
   void _choose(Sport sport) {
@@ -147,7 +153,7 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     } on FormatException catch (e) {
       problem = e.message;
     } catch (_) {
-      problem = 'Die Datei ist nicht lesbar.';
+      problem = tr('Die Datei ist nicht lesbar.', 'The file cannot be read.');
     }
     if (!mounted) return;
     if (tour != null) return Navigator.pop(context, tour);
@@ -174,8 +180,13 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     final header = <Widget>[
       ListTile(
         leading: const Icon(Icons.file_open_outlined),
-        title: const Text('GPX-Datei öffnen'),
-        subtitle: const Text('Zum Beispiel aus Komoot oder von einer Region'),
+        title: Text(tr('GPX-Datei öffnen', 'Open a GPX file')),
+        subtitle: Text(
+          tr(
+            'Zum Beispiel aus Komoot oder von einer Region',
+            'For example from Komoot or from a region',
+          ),
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: _openFile,
       ),
@@ -186,12 +197,22 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(switch (_sport) {
-              Sport.cycling => 'Ausgeschilderte Radwege',
-              Sport.hiking => 'Ausgeschilderte Wanderwege',
+              Sport.cycling => tr(
+                'Ausgeschilderte Radwege',
+                'Signposted cycle routes',
+              ),
+              Sport.hiking => tr(
+                'Ausgeschilderte Wanderwege',
+                'Signposted hiking trails',
+              ),
             }, style: theme.textTheme.titleMedium),
             Text(
-              'Höchstens $kilometres km entfernt'
-              '${around == null || widget.around == null ? '' : ' von ${around.name}'}',
+              tr(
+                'Höchstens $kilometres km entfernt'
+                    '${around == null || widget.around == null ? '' : ' von ${around.name}'}',
+                'At most $kilometres km '
+                    'away${around == null || widget.around == null ? '' : ' from ${around.name}'}',
+              ),
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -204,10 +225,13 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
           spacing: 8,
           children: [
             for (final (value, label) in [
-              (_Length.all, 'Alle'),
-              (_Length.short, 'bis ${short ~/ 1000} km'),
+              (_Length.all, tr('Alle', 'All')),
+              (
+                _Length.short,
+                tr('bis ${short ~/ 1000} km', 'up to ${short ~/ 1000} km'),
+              ),
               (_Length.medium, '${short ~/ 1000}–${medium ~/ 1000} km'),
-              (_Length.long, 'länger'),
+              (_Length.long, tr('länger', 'longer')),
             ])
               ChoiceChip(
                 label: Text(label),
@@ -226,7 +250,7 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
               Text(problem, textAlign: TextAlign.center),
               OutlinedButton(
                 onPressed: _search,
-                child: const Text('Noch einmal versuchen'),
+                child: Text(tr('Noch einmal versuchen', 'Try again')),
               ),
             ],
           ),
@@ -238,14 +262,17 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
             spacing: 24,
             children: [
               const CircularProgressIndicator(),
-              if (_isSlow) const Text(busyHint, textAlign: TextAlign.center),
+              if (_isSlow) Text(busyHint, textAlign: TextAlign.center),
             ],
           ),
         )
       else if (ways.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Nichts gefunden.', textAlign: TextAlign.center),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            tr('Nichts gefunden.', 'Nothing found.'),
+            textAlign: TextAlign.center,
+          ),
         ),
     ];
     final footer = <Widget>[
@@ -257,7 +284,12 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
               _radius = _radii.last;
               _search();
             },
-            child: Text('Bis ${_radii.last ~/ 1000} km entfernt suchen'),
+            child: Text(
+              tr(
+                'Bis ${_radii.last ~/ 1000} km entfernt suchen',
+                'Search up to ${_radii.last ~/ 1000} km away',
+              ),
+            ),
           ),
         ),
       Padding(
@@ -272,7 +304,7 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     final count = ways?.length ?? 0;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Fertige Touren'),
+        title: Text(tr('Fertige Touren', 'Find a tour')),
         actions: [
           SportPicker(compact: true, sport: _sport, onChanged: _choose),
           const SizedBox(width: 12),

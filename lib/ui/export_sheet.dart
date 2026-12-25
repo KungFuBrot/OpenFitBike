@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/tour_files.dart';
+import '../language.dart';
 import '../services.dart';
 import 'ride_screen.dart';
 
@@ -57,7 +58,10 @@ class _ExportSheetState extends State<_ExportSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
-      showProblem(context, 'Der Export ist fehlgeschlagen.');
+      showProblem(
+        context,
+        tr('Der Export ist fehlgeschlagen.', 'The export failed.'),
+      );
     }
   }
 
@@ -72,7 +76,9 @@ class _ExportSheetState extends State<_ExportSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              count == 1 ? 'Tour exportieren' : '$count Touren exportieren',
+              count == 1
+                  ? tr('Tour exportieren', 'Export tour')
+                  : tr('$count Touren exportieren', 'Export $count tours'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             RadioGroup<ExportFormat>(
@@ -80,24 +86,33 @@ class _ExportSheetState extends State<_ExportSheet> {
               onChanged: (f) => setState(() => _format = f!),
               child: Column(
                 children: [
-                  const RadioListTile(
+                  RadioListTile(
                     contentPadding: EdgeInsets.zero,
                     value: ExportFormat.gpx,
-                    title: Text('GPX'),
+                    title: const Text('GPX'),
                     subtitle: Text(
-                      'Strecke, Höhe und Puls. Für Komoot, Strava und andere.',
+                      tr(
+                        'Strecke, Höhe und Puls. Für Komoot, Strava und andere.',
+                        'Route, elevation and heart rate. For Komoot, Strava and others.',
+                      ),
                     ),
                   ),
                   RadioListTile(
                     contentPadding: EdgeInsets.zero,
                     value: ExportFormat.json,
-                    title: const Text('OpenHikeAndBike-Datei'),
+                    title: Text(
+                      tr('OpenHikeAndBike-Datei', 'OpenHikeAndBike file'),
+                    ),
                     subtitle: Text(
                       widget.all
-                          ? 'Alle Touren mit allen Daten und dein '
-                                'Gewichtsverlauf. Für die Sicherung oder ein '
-                                'neues Handy.'
-                          : 'Alle Daten der Tour.',
+                          ? tr(
+                              'Alle Touren mit allen Daten und dein '
+                                  'Gewichtsverlauf. Für die Sicherung oder ein '
+                                  'neues Handy.',
+                              'All tours with all data, and your weight log. As a backup or '
+                                  'for a new phone.',
+                            )
+                          : tr('Alle Daten der Tour.', 'All data of the tour.'),
                     ),
                   ),
                 ],
@@ -110,7 +125,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                   child: FilledButton.icon(
                     onPressed: _busy ? null : () => _export(share: false),
                     icon: const Icon(Icons.save_alt),
-                    label: const Text('Speichern'),
+                    label: Text(tr('Speichern', 'Save')),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -118,7 +133,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : () => _export(share: true),
                     icon: const Icon(Icons.share),
-                    label: const Text('Teilen'),
+                    label: Text(tr('Teilen', 'Share')),
                   ),
                 ),
               ],

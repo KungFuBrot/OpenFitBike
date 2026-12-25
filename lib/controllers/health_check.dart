@@ -1,3 +1,4 @@
+import '../language.dart';
 import '../models.dart';
 import '../services/health_source.dart';
 
@@ -21,8 +22,8 @@ class HealthFinding {
   final String? problem;
 
   String get label => switch (kind) {
-    HealthKind.systolic => 'Blutdruck',
-    HealthKind.sleepLight => 'Schlafphasen',
+    HealthKind.systolic => tr('Blutdruck', 'Blood pressure'),
+    HealthKind.sleepLight => tr('Schlafphasen', 'Sleep stages'),
     _ => kind.label,
   };
 

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:universal_ble/universal_ble.dart';
 
+import '../language.dart';
 import '../models.dart';
 
 enum SensorState { off, searching, connecting, connected }
@@ -133,7 +134,10 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     // No permission dialog at app start: without the permission the user picks
     // the sensor again.
     if (!await UniversalBle.hasPermissions()) return;
-    _chosen = FoundSensor(id, prefs.getString(_nameKey) ?? 'Pulssensor');
+    _chosen = FoundSensor(
+      id,
+      prefs.getString(_nameKey) ?? tr('Pulssensor', 'Heart rate sensor'),
+    );
     unawaited(_keepConnected(++_generation));
   }
 
@@ -180,16 +184,26 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     try {
       await UniversalBle.requestPermissions();
     } catch (_) {
-      throw const SensorException(
-        'Ohne die Berechtigung „Geräte in der Nähe“ findet die App keinen Sensor.',
+      throw SensorException(
+        tr(
+          'Ohne die Berechtigung „Geräte in der Nähe“ findet die App keinen Sensor.',
+          'Without the “Nearby devices” permission the app cannot find a sensor.',
+        ),
       );
     }
     final availability = await UniversalBle.getBluetoothAvailabilityState();
     if (availability == AvailabilityState.unsupported) {
-      throw const SensorException('Dieses Gerät hat kein Bluetooth LE.');
+      throw SensorException(
+        tr(
+          'Dieses Gerät hat kein Bluetooth LE.',
+          'This device has no Bluetooth LE.',
+        ),
+      );
     }
     if (availability == AvailabilityState.poweredOff) {
-      throw const SensorException('Bluetooth ist ausgeschaltet.');
+      throw SensorException(
+        tr('Bluetooth ist ausgeschaltet.', 'Bluetooth is switched off.'),
+      );
     }
   }
 
@@ -228,7 +242,10 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
           final name = device.name?.trim() ?? '';
           if (ended) return;
           out.add(
-            FoundSensor(device.deviceId, name.isEmpty ? 'Pulssensor' : name),
+            FoundSensor(
+              device.deviceId,
+              name.isEmpty ? tr('Pulssensor', 'Heart rate sensor') : name,
+            ),
           );
         });
         timer = Timer(time, end);
@@ -241,7 +258,12 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
         } catch (_) {
           if (ended) return;
           out.addError(
-            const SensorException('Die Bluetooth-Suche ist fehlgeschlagen.'),
+            SensorException(
+              tr(
+                'Die Bluetooth-Suche ist fehlgeschlagen.',
+                'The Bluetooth search failed.',
+              ),
+            ),
           );
           await end();
         }

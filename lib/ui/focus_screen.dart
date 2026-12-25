@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/live_controller.dart';
+import '../language.dart';
 import '../logic/analysis.dart';
 import '../logic/effort.dart';
 import '../logic/geo.dart';
@@ -138,7 +139,13 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final reached = _navigation.reached;
     if (reached != null && !identical(reached, _announced)) {
       _announced = reached;
-      showProblem(context, 'Zwischenziel erreicht: ${reached.name}');
+      showProblem(
+        context,
+        tr(
+          'Zwischenziel erreicht: ${reached.name}',
+          'Stop reached: ${reached.name}',
+        ),
+      );
     }
     final point = _point;
     if (point == null || identical(point, _seen)) return;
@@ -194,9 +201,9 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final sure =
         _navigation.arrived ||
         await _ask(
-          'Navigation beenden?',
-          'Die Aufzeichnung läuft weiter.',
-          'Beenden',
+          tr('Navigation beenden?', 'End navigation?'),
+          tr('Die Aufzeichnung läuft weiter.', 'The recording goes on.'),
+          tr('Beenden', 'End'),
         );
     if (sure) await _navigation.stop();
   }
@@ -210,7 +217,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Abbrechen'),
+              child: Text(tr('Abbrechen', 'Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
@@ -226,24 +233,28 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final choice = await showDialog<_End>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Aufzeichnung beenden?'),
+        title: Text(tr('Aufzeichnung beenden?', 'End recording?')),
         content: Text(
-          'Danach siehst du die Auswertung. Du findest sie später unter '
-          '„Touren“.'
-          '${_navigation.active ? ' Die Navigation endet auch.' : ''}',
+          tr(
+            'Danach siehst du die Auswertung. Du findest sie später unter '
+                '„Touren“.'
+                '${_navigation.active ? ' Die Navigation endet auch.' : ''}',
+            'Next you will see the summary. You can find it later under '
+                '“Tours”.${_navigation.active ? ' The navigation ends too.' : ''}',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, _End.discard),
-            child: const Text('Verwerfen'),
+            child: Text(tr('Verwerfen', 'Discard')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Weiter aufzeichnen'),
+            child: Text(tr('Weiter aufzeichnen', 'Keep recording')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, _End.save),
-            child: const Text('Speichern'),
+            child: Text(tr('Speichern', 'Save')),
           ),
         ],
       ),
@@ -251,9 +262,12 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     if (choice == null || !mounted) return;
     if (choice == _End.discard &&
         !await _ask(
-          'Tour wirklich verwerfen?',
-          'Die Aufzeichnung wird endgültig gelöscht.',
-          'Verwerfen',
+          tr('Tour wirklich verwerfen?', 'Really discard the tour?'),
+          tr(
+            'Die Aufzeichnung wird endgültig gelöscht.',
+            'The recording will be deleted for good.',
+          ),
+          tr('Verwerfen', 'Discard'),
         )) {
       return;
     }
@@ -276,8 +290,11 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       setState(() => _ending = false);
       showProblem(
         context,
-        'Das hat nicht geklappt. Die Daten sind noch da, versuche es noch '
-        'einmal.',
+        tr(
+          'Das hat nicht geklappt. Die Daten sind noch da, versuche es noch '
+              'einmal.',
+          'That did not work. The data is still there, please try again.',
+        ),
       );
     }
   }
@@ -285,16 +302,16 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   @override
   Widget build(BuildContext context) {
     if (_ending) {
-      return const PopScope(
+      return PopScope(
         canPop: false,
         child: Scaffold(
           body: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('Wird gespeichert …'),
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(tr('Wird gespeichert …', 'Saving …')),
               ],
             ),
           ),
@@ -421,7 +438,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                 _center();
               },
               icon: const Icon(Icons.navigation),
-              label: const Text('Zentrieren'),
+              label: Text(tr('Zentrieren', 'Centre')),
             ),
           ),
       ],
@@ -436,18 +453,29 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       return (
         Icons.pause,
         _recorder.forgotPause
-            ? 'Du bewegst dich, aber es ist Pause ($time)'
-            : 'Pause seit $time',
+            ? tr(
+                'Du bewegst dich, aber es ist Pause ($time)',
+                'You are moving, but the tour is paused ($time)',
+              )
+            : tr('Pause seit $time', 'Paused for $time'),
       );
     }
     final point = _recorder.lastPoint;
     // The banner says so already.
     if (point == null) {
-      return _navigation.active ? null : (Icons.gps_not_fixed, 'Suche GPS …');
+      return _navigation.active
+          ? null
+          : (Icons.gps_not_fixed, tr('Suche GPS …', 'Looking for GPS …'));
     }
     final accuracy = point.accuracy ?? 0;
     return accuracy > TrackStats.maxAccuracy
-        ? (Icons.gps_not_fixed, 'GPS ungenau (± ${accuracy.round()} m)')
+        ? (
+            Icons.gps_not_fixed,
+            tr(
+              'GPS ungenau (± ${accuracy.round()} m)',
+              'GPS inexact (± ${accuracy.round()} m)',
+            ),
+          )
         : null;
   }
 
@@ -534,12 +562,14 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       value: heart == null ? '–' : '$heart',
       unit: 'bpm',
       note: heart != null
-          ? (maximum == null ? 'Puls' : HeartZone.of(heart, maximum).title)
+          ? (maximum == null
+                ? tr('Puls', 'Heart rate')
+                : HeartZone.of(heart, maximum).title)
           : live.sensorName == null
-          ? 'Pulssensor verbinden'
+          ? tr('Pulssensor verbinden', 'Connect heart rate sensor')
           : live.sensorState == SensorState.connected
-          ? 'Puls'
-          : 'Sensor wird gesucht',
+          ? tr('Puls', 'Heart rate')
+          : tr('Sensor wird gesucht', 'Looking for the sensor'),
       onTap: () => showSensorSheet(context),
     );
   }
@@ -551,7 +581,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       color: ChartColors.speed(context),
       value: speed == null ? '–' : formatSpeed(speed).replaceFirst(' km/h', ''),
       unit: 'km/h',
-      note: 'Tempo',
+      note: tr('Tempo', 'Speed'),
     );
   }
 
@@ -559,9 +589,12 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final progress = _navigation.progress;
     final guidance = [
       if (route != null) ...[
-        Stat('Noch', formatDistance(progress?.remaining ?? route.distance)),
         Stat(
-          'Ankunft',
+          tr('Noch', 'Left'),
+          formatDistance(progress?.remaining ?? route.distance),
+        ),
+        Stat(
+          tr('Ankunft', 'Arrival'),
           formatTime(
             DateTime.now().add(progress?.remainingTime ?? route.duration),
           ),
@@ -575,18 +608,21 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final energy = settings.energyOf(_recorder.snapshot!);
     final cycling = tour.sport == Sport.cycling;
     return [
-      Stat('Zeit', formatDuration(_recorder.elapsed)),
-      Stat('Strecke', formatDistance(stats.distance)),
+      Stat(tr('Zeit', 'Time'), formatDuration(_recorder.elapsed)),
+      Stat(tr('Strecke', 'Distance'), formatDistance(stats.distance)),
       ...guidance,
-      Stat('Ø Tempo', formatSpeed(stats.averageSpeed)),
-      Stat('Anstieg', '${stats.ascent.round()} m'),
+      Stat(tr('Ø Tempo', 'Avg. speed'), formatSpeed(stats.averageSpeed)),
+      Stat(tr('Anstieg', 'Ascent'), '${stats.ascent.round()} m'),
       if (_recorder.steps case final steps?)
-        Stat('Schritte', formatNumber(steps.toDouble())),
+        Stat(tr('Schritte', 'Steps'), formatNumber(steps.toDouble())),
       // Without a weight there is nothing to estimate from.
       if (body.weight != null) ...[
-        Stat('Energie', energy == null ? '–' : formatEnergy(energy)),
+        Stat(
+          tr('Energie', 'Energy'),
+          energy == null ? '–' : formatEnergy(energy),
+        ),
         if (cycling && !body.bike.hasMotor)
-          Stat('Leistung', switch (_recorder.paused
+          Stat(tr('Leistung', 'Power'), switch (_recorder.paused
               ? null
               : currentPower(_recorder.track, body)) {
             final power? => formatPower(power),
@@ -604,9 +640,16 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final points = planned?.points ?? _recorder.profile;
     final theme = Theme.of(context);
     if (points.length < 2) {
-      return const SizedBox(
+      return SizedBox(
         height: _profileHeight,
-        child: Center(child: Text('Das Höhenprofil entsteht unterwegs.')),
+        child: Center(
+          child: Text(
+            tr(
+              'Das Höhenprofil entsteht unterwegs.',
+              'The elevation profile grows as you move.',
+            ),
+          ),
+        ),
       );
     }
     final marker = planned == null ? points.last.x : along;
@@ -617,9 +660,15 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
         children: [
           Text(
             [
-              'Höhe ${valueAt(points, marker).round()} m',
+              tr(
+                'Höhe ${valueAt(points, marker).round()} m',
+                'Elevation ${valueAt(points, marker).round()} m',
+              ),
               if (planned != null)
-                'noch ${planned.climbAfter(along).round()} m bergauf',
+                tr(
+                  'noch ${planned.climbAfter(along).round()} m bergauf',
+                  '${planned.climbAfter(along).round()} m still to climb',
+                ),
             ].join('  ·  '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -630,7 +679,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) => LineChart(
-                label: 'Höhenprofil',
+                label: tr('Höhenprofil', 'Elevation profile'),
                 points: points,
                 color: ChartColors.elevation(context),
                 height: constraints.maxHeight,
@@ -662,7 +711,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                   style: FilledButton.styleFrom(minimumSize: _buttonSize),
                   onPressed: _recorder.resume,
                   icon: const Icon(Icons.play_arrow),
-                  label: const Text('Weiter'),
+                  label: Text(tr('Weiter', 'Resume')),
                 )
               : FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(minimumSize: _buttonSize),
@@ -681,7 +730,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
             ),
             onPressed: _recorder.busy ? null : _end,
             icon: const Icon(Icons.stop),
-            label: const Text('Beenden'),
+            label: Text(tr('Beenden', 'End')),
           ),
         ),
       ],
@@ -695,7 +744,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           style: OutlinedButton.styleFrom(minimumSize: _buttonSize),
           onPressed: _recorder.busy ? null : _record,
           icon: const Icon(Icons.fiber_manual_record),
-          label: const Text('Aufzeichnen'),
+          label: Text(tr('Aufzeichnen', 'Record')),
         ),
       ),
       const SizedBox(width: 12),
@@ -703,7 +752,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
         child: FilledButton(
           style: FilledButton.styleFrom(minimumSize: _buttonSize),
           onPressed: _endNavigation,
-          child: const Text('Navigation beenden'),
+          child: Text(tr('Navigation beenden', 'End navigation')),
         ),
       ),
     ],
@@ -717,9 +766,12 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
             Expanded(
               child: Text(
                 distance == null
-                    ? 'Zwischenziel: ${place.name}'
-                    : 'Zwischenziel in ${formatDistance(distance)}: '
-                          '${place.name}',
+                    ? tr('Zwischenziel: ${place.name}', 'Stop: ${place.name}')
+                    : tr(
+                        'Zwischenziel in ${formatDistance(distance)}: '
+                            '${place.name}',
+                        'Stop in ${formatDistance(distance)}: ${place.name}',
+                      ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -733,7 +785,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                         showProblem(context, problem);
                       }
                     },
-              child: const Text('Überspringen'),
+              child: Text(tr('Überspringen', 'Skip')),
             ),
           ],
         ),
@@ -748,27 +800,36 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final (icon, title, subtitle) = switch (null) {
       _ when _navigation.arrived => (
         Icons.flag,
-        'Ziel erreicht',
+        tr('Ziel erreicht', 'Destination reached'),
         _navigation.route?.destination.name ?? '',
       ),
       _ when _navigation.rerouting => (
         Icons.sync,
         _navigation.route?.given ?? false
-            ? 'Weg zur Tour wird berechnet'
-            : 'Neue Route wird berechnet',
+            ? tr('Weg zur Tour wird berechnet', 'Finding the way to the tour')
+            : tr('Neue Route wird berechnet', 'Finding a new route'),
         '',
       ),
       _ when off => (
         Icons.wrong_location_outlined,
-        'Abseits der Route',
+        tr('Abseits der Route', 'Off the route'),
         _navigation.message ??
-            '${formatDistance(progress!.offDistance)} entfernt',
+            tr(
+              '${formatDistance(progress!.offDistance)} entfernt',
+              '${formatDistance(progress.offDistance)} away',
+            ),
       ),
-      _ when progress == null => (Icons.gps_not_fixed, 'Suche GPS …', ''),
+      _ when progress == null => (
+        Icons.gps_not_fixed,
+        tr('Suche GPS …', 'Looking for GPS …'),
+        '',
+      ),
       _ => (
         turnIcon(turn!.kind),
         formatTurnDistance(progress.distanceToTurn!),
-        turn.kind == TurnKind.arrive ? 'bis zum Ziel' : turn.text,
+        turn.kind == TurnKind.arrive
+            ? tr('bis zum Ziel', 'to the destination')
+            : turn.text,
       ),
     };
     final background = off ? scheme.errorContainer : scheme.primaryContainer;
@@ -830,7 +891,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
               ),
               if (_recorder.active)
                 IconButton(
-                  tooltip: 'Navigation beenden',
+                  tooltip: tr('Navigation beenden', 'End navigation'),
                   onPressed: _endNavigation,
                   icon: Icon(Icons.close, color: ink),
                 ),

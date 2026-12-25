@@ -63,7 +63,7 @@ object AppEngine {
                 result.success(null)
             }
             "showPulse" -> {
-                PulseService.show(app, call.arguments as String?)
+                PulseService.show(app, call.arguments as Map<*, *>?)
                 result.success(null)
             }
             "batteryUnrestricted" -> {

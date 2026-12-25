@@ -4,7 +4,7 @@ library;
 
 import 'language.dart';
 
-const appVersion = '1.10.0';
+const appVersion = '1.11.0';
 
 /// Identifies the app to the map and routing services, as their usage
 /// policies ask for.

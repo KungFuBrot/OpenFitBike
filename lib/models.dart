@@ -1,5 +1,9 @@
 import 'package:latlong2/latlong.dart';
 
+import 'logic/pauses.dart';
+
+export 'logic/pauses.dart';
+
 /// Kind of activity.
 enum Sport {
   cycling(
@@ -145,6 +149,7 @@ class HealthSample {
     required this.value,
     this.end,
     this.source = '',
+    this.device,
   });
 
   final HealthKind kind;
@@ -153,7 +158,13 @@ class HealthSample {
   /// End of the interval for amounts, otherwise null.
   final DateTime? end;
   final double value;
+
+  /// The app that wrote it into Health Connect, or one of the names above.
   final String source;
+
+  /// Model of the device that measured it, null when its app does not say. Only
+  /// known right after reading from Health Connect, not stored.
+  final String? device;
 }
 
 class TrackPoint {
@@ -205,6 +216,9 @@ class Tour {
     this.maxSpeed,
     this.outline,
     this.bike,
+    this.pauses = const [],
+    this.note = '',
+    this.favorite = false,
   });
 
   final String id;
@@ -214,6 +228,13 @@ class Tour {
 
   /// Null while the tour is being recorded.
   final DateTime? end;
+
+  /// Oldest first. They do not count for any of the numbers.
+  final List<Pause> pauses;
+
+  /// What the user wrote about it.
+  final String note;
+  final bool favorite;
 
   /// Metres.
   final double distance;
@@ -244,30 +265,52 @@ class Tour {
   /// The bike of a bike tour, for the power estimate. Null on a hike.
   final BikeKind? bike;
 
-  Duration get duration => (end ?? start).difference(start);
+  /// From start to end without the pauses.
+  Duration get duration => (end ?? start).difference(start) - paused;
+
+  Duration get paused => pauses.between(start, end ?? start);
 
   /// Metres per second while moving.
   double get averageSpeed =>
-      moving.inSeconds == 0 ? 0 : distance / moving.inSeconds;
+      moving.inSeconds == 0 ? 0 : distance * 1000 / moving.inMilliseconds;
 
-  Tour copyWith({String? name, DateTime? end, Sport? sport, BikeKind? bike}) =>
-      Tour(
-        id: id,
-        name: name ?? this.name,
-        sport: sport ?? this.sport,
-        start: start,
-        end: end ?? this.end,
-        distance: distance,
-        moving: moving,
-        ascent: ascent,
-        averageHeartRate: averageHeartRate,
-        maxHeartRate: maxHeartRate,
-        energy: energy,
-        heartSeconds: heartSeconds,
-        maxSpeed: maxSpeed,
-        outline: outline,
-        bike: bike ?? this.bike,
-      );
+  Tour copyWith({
+    String? name,
+    DateTime? end,
+    Sport? sport,
+    BikeKind? bike,
+    List<Pause>? pauses,
+    String? note,
+    bool? favorite,
+  }) => Tour(
+    id: id,
+    name: name ?? this.name,
+    sport: sport ?? this.sport,
+    start: start,
+    end: end ?? this.end,
+    distance: distance,
+    moving: moving,
+    ascent: ascent,
+    averageHeartRate: averageHeartRate,
+    maxHeartRate: maxHeartRate,
+    energy: energy,
+    heartSeconds: heartSeconds,
+    maxSpeed: maxSpeed,
+    outline: outline,
+    bike: bike ?? this.bike,
+    pauses: pauses ?? this.pauses,
+    note: note ?? this.note,
+    favorite: favorite ?? this.favorite,
+  );
+
+  /// Ends the tour. When it is still paused, the last pause was its end.
+  Tour finishedAt(DateTime time) => switch (pauses.lastOrNull) {
+    Pause(:final from, to: null) => copyWith(
+      end: from.isBefore(time) ? from : time,
+      pauses: pauses.sublist(0, pauses.length - 1),
+    ),
+    _ => copyWith(end: time),
+  };
 }
 
 /// A tour with everything that belongs to it.
@@ -405,6 +448,7 @@ class PlannedRoute {
     required this.busyShare,
     required this.preferPaths,
     this.bike,
+    this.heights = const [],
     this.vias = const [],
     this.sections = const [],
     this.given = false,
@@ -418,6 +462,10 @@ class PlannedRoute {
   final Place start;
   final Place destination;
   final List<LatLng> points;
+
+  /// Metres above sea level at each point, null where unknown. Empty when none
+  /// is known, as on routes saved before version 1.9.
+  final List<double?> heights;
   final List<Turn> turns;
 
   /// Metres.
@@ -448,6 +496,29 @@ class PlannedRoute {
   /// The hardest part of a hike on the SAC scale, 1 to 6. 0 is unknown.
   final int grade;
 
+  PlannedRoute withHeights(List<double?> heights) => PlannedRoute(
+    id: id,
+    name: name,
+    sport: sport,
+    created: created,
+    start: start,
+    destination: destination,
+    points: points,
+    turns: turns,
+    distance: distance,
+    duration: duration,
+    ascent: ascent,
+    pathShare: pathShare,
+    busyShare: busyShare,
+    preferPaths: preferPaths,
+    bike: bike,
+    heights: heights,
+    vias: vias,
+    sections: sections,
+    given: given,
+    grade: grade,
+  );
+
   bool get isRoundTrip => start.position == destination.position;
 
   /// What a tour along this route is called.
@@ -476,6 +547,7 @@ class PlannedRoute {
     'points': [
       for (final p in points) [p.latitude, p.longitude],
     ],
+    if (heights.isNotEmpty) 'heights': heights,
     'turns': [
       for (final t in turns) [t.pointIndex, t.kind.name, t.roundaboutExit],
     ],
@@ -507,6 +579,10 @@ class PlannedRoute {
     points: [
       for (final p in json['points'] as List)
         LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+    ],
+    heights: [
+      for (final h in json['heights'] as List? ?? const [])
+        (h as num?)?.toDouble(),
     ],
     turns: [
       for (final t in json['turns'] as List)

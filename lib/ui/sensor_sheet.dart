@@ -149,10 +149,11 @@ class _SensorSheetState extends State<_SensorSheet> {
             Text('Pulssensor verbinden', style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             const Text(
-              'Schalte beim Fitbit Air zuerst das Teilen des Pulses ein: '
-              'Google Health öffnen, oben links auf „Verbindungen“, dann den '
-              'Fitbit Air und „Share heart rate“ (Puls teilen) wählen. '
-              'Brustgurte und andere Bänder mit Bluetooth-Puls gehen auch.',
+              'Es geht jeder Brustgurt, jede Uhr und jedes Armband, das seinen '
+              'Puls über Bluetooth teilt. Bei Uhren und Armbändern musst du '
+              'das meist erst einschalten. Bei Fitbit zum Beispiel in Google '
+              'Health: oben links auf „Verbindungen“, dann das Gerät und '
+              '„Share heart rate“ (Puls teilen) wählen.',
             ),
             const SizedBox(height: 12),
             for (final sensor in _found)

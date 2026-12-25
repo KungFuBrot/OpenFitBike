@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../logic/given_tour.dart';
 import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services.dart';
@@ -14,6 +15,7 @@ import 'ride_screen.dart';
 import 'section_card.dart';
 import 'settings_screen.dart';
 import 'stat_grid.dart';
+import 'tour_insights.dart';
 import 'zone_bars.dart';
 
 /// One saved tour: map, numbers and charts.
@@ -28,8 +30,12 @@ class TourScreen extends StatefulWidget {
 class _TourScreenState extends State<TourScreen> {
   late final _library = Services.of(context).library;
   late final _settings = Services.of(context).settings;
+  late final _live = Services.of(context).live;
   TourData? _data;
   TourView? _view;
+
+  /// The way, to do the tour again.
+  GivenTour? _way;
   bool _missing = false;
   bool _reading = false;
 
@@ -62,6 +68,7 @@ class _TourScreenState extends State<TourScreen> {
     if (!mounted) return;
     _data = data;
     if (data == null) return setState(() => _missing = true);
+    _way = GivenTour.repeat(data);
     await _calculate();
   }
 
@@ -89,7 +96,7 @@ class _TourScreenState extends State<TourScreen> {
   Future<void> _rename(Tour tour) async {
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => _NameDialog(tour.name),
+      builder: (_) => _TextDialog('Tour umbenennen', tour.name),
     );
     if (name == null || name.isEmpty) return;
     await _library.rename(tour, name);
@@ -163,8 +170,16 @@ class _TourScreenState extends State<TourScreen> {
     final tour = view.tour;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tour.name),
+        title: const Text('Auswertung'),
         actions: [
+          IconButton(
+            tooltip: tour.favorite ? 'Kein Favorit mehr' : 'Als Favorit merken',
+            onPressed: () async {
+              await _library.setFavorite(tour, !tour.favorite);
+              await _load();
+            },
+            icon: Icon(tour.favorite ? Icons.star : Icons.star_border),
+          ),
           IconButton(
             tooltip: 'Exportieren',
             onPressed: () => showExportSheet(context, [tour.id]),
@@ -173,7 +188,7 @@ class _TourScreenState extends State<TourScreen> {
           PopupMenuButton<VoidCallback>(
             onSelected: (action) => action(),
             itemBuilder: (_) => [
-              if (view.heart.length > 1)
+              if (view.heart.length > 1 && _live.connected)
                 PopupMenuItem(
                   value: _refreshHealth,
                   child: const Text('Gesundheitsdaten nachladen'),
@@ -206,6 +221,7 @@ class _TourScreenState extends State<TourScreen> {
               child: RideMap(
                 sport: tour.sport,
                 track: view.line,
+                trackBreaks: view.breaks,
                 drawLines: true,
                 start: view.line.first,
                 destination: view.line.last,
@@ -217,6 +233,7 @@ class _TourScreenState extends State<TourScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(tour.name, style: Theme.of(context).textTheme.titleLarge),
                 Text(
                   [
                     '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
@@ -224,6 +241,15 @@ class _TourScreenState extends State<TourScreen> {
                   ].join('  ·  '),
                 ),
                 const SizedBox(height: 12),
+                _Insights(
+                  insightsOf(
+                    tour,
+                    _library.tours,
+                    maxHeartRate: _settings.maxHeartRate,
+                  ),
+                ),
+                if (_way case final way?) _again(way),
+                _note(tour),
                 ..._sections(context, view),
               ],
             ),
@@ -232,6 +258,50 @@ class _TourScreenState extends State<TourScreen> {
       ),
     );
   }
+
+  Widget _note(Tour tour) => tour.note.isEmpty
+      ? Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => _editNote(tour),
+            icon: const Icon(Icons.edit_note),
+            label: const Text('Notiz hinzufügen'),
+          ),
+        )
+      : SectionCard(
+          title: 'Notiz',
+          action: IconButton(
+            tooltip: 'Notiz ändern',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _editNote(tour),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+          ),
+          children: [Text(tour.note)],
+        );
+
+  Future<void> _editNote(Tour tour) async {
+    final note = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextDialog('Notiz zur Tour', tour.note, lines: 5),
+    );
+    if (note == null) return;
+    await _library.setNote(tour, note);
+    await _load();
+  }
+
+  /// Opens the way of this tour on the planning page.
+  Widget _again(GivenTour way) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+      onPressed: () => Services.of(context).again.value = way,
+      icon: const Icon(Icons.replay),
+      label: Text(switch (way.sport) {
+        Sport.cycling => 'Noch einmal fahren',
+        Sport.hiking => 'Noch einmal wandern',
+      }),
+    ),
+  );
 
   List<Widget> _sections(BuildContext context, TourView view) {
     final tour = view.tour;
@@ -271,6 +341,8 @@ class _TourScreenState extends State<TourScreen> {
             ),
             Stat('Zeit', formatDuration(tour.duration)),
             Stat('In Bewegung', formatDuration(tour.moving)),
+            if (tour.paused > Duration.zero)
+              Stat('Pausen', formatDuration(tour.paused)),
             Stat('Ø Tempo', formatSpeed(tour.averageSpeed)),
             if (tour.maxSpeed case final v? when v > 0)
               Stat('Max. Tempo', formatSpeed(v)),
@@ -302,10 +374,12 @@ class _TourScreenState extends State<TourScreen> {
             ),
             const SizedBox(height: 16),
             ZoneBars(tour.heartSeconds ?? const {}),
-          ] else ...[
+          ] else if (!_live.connected)
+            const Text('Ohne Puls aufgezeichnet.')
+          else ...[
             const Text(
-              'Noch kein Puls. Nach dem Synchronisieren des Armbands kommt er '
-              'von selbst dazu.',
+              'Noch kein Puls. Wenn dein Tracker ihn gemessen hat, kommt er '
+              'nach dem Synchronisieren von selbst dazu.',
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -364,16 +438,59 @@ class _TourScreenState extends State<TourScreen> {
   static String _time(double x) => formatDuration(Duration(seconds: x.round()));
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog(this.name);
-  final String name;
+/// What stands out about the tour.
+class _Insights extends StatelessWidget {
+  const _Insights(this.insights);
+  final List<Insight> insights;
 
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  Widget build(BuildContext context) {
+    if (insights.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        color: scheme.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            children: [
+              for (final (icon, text) in insights)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(icon, color: scheme.onPrimaryContainer),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          text,
+                          style: TextStyle(color: scheme.onPrimaryContainer),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _NameDialogState extends State<_NameDialog> {
-  late final _text = TextEditingController(text: widget.name);
+class _TextDialog extends StatefulWidget {
+  const _TextDialog(this.title, this.text, {this.lines = 1});
+  final String title;
+  final String text;
+  final int lines;
+
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  late final _text = TextEditingController(text: widget.text);
 
   @override
   void dispose() {
@@ -385,11 +502,14 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Tour umbenennen'),
+    title: Text(widget.title),
     content: TextField(
       controller: _text,
       autofocus: true,
-      onSubmitted: (_) => _done(),
+      minLines: widget.lines,
+      maxLines: widget.lines == 1 ? 1 : 8,
+      textCapitalization: TextCapitalization.sentences,
+      onSubmitted: widget.lines == 1 ? (_) => _done() : null,
     ),
     actions: [
       TextButton(

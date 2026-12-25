@@ -9,5 +9,5 @@ Future<void> main() async {
   final services = demoMode
       ? await AppServices.demo()
       : await AppServices.real();
-  runApp(OpenFitBikeApp(services: services));
+  runApp(OpenHikeAndBikeApp(services: services));
 }

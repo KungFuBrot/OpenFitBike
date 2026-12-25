@@ -8,6 +8,16 @@ class ChartPoint {
   final double y;
 }
 
+/// The value at [x] on the line through [points].
+double valueAt(List<ChartPoint> points, double x) {
+  final next = points.indexWhere((p) => p.x >= x);
+  if (next < 0) return points.last.y;
+  final b = points[next];
+  if (next == 0 || b.x == x) return b.y;
+  final a = points[next - 1];
+  return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+}
+
 /// Averages neighbouring points until at most [limit] are left.
 List<ChartPoint> thinOut(List<ChartPoint> points, {int limit = 300}) {
   if (points.length <= limit) return points;

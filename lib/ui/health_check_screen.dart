@@ -132,7 +132,7 @@ class _Advice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final missing = !googleShares(findings);
+    final missing = !trackerShares(findings);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -141,15 +141,18 @@ class _Advice extends StatelessWidget {
           children: missing
               ? [
                   Text(
-                    'So gibt Google Health die Werte weiter',
+                    'So kommen die Werte in die App',
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Über Bluetooth sendet der Fitbit Air nur den Puls. '
-                    'Schlaf und alles andere legt Google Health in Health '
-                    'Connect ab. Das muss dort einmal eingerichtet sein:',
+                    'Über Bluetooth kommt nur der Puls. Schlaf und alles '
+                    'andere muss die App deines Trackers an Health Connect '
+                    'weitergeben. Das schaltest du dort einmal ein, meist in '
+                    'den Einstellungen unter „Health Connect“.',
                   ),
+                  const SizedBox(height: 8),
+                  const Text('In Google Health (Fitbit) geht es so:'),
                   for (final (i, step) in _steps.indexed)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -164,8 +167,8 @@ class _Advice extends StatelessWidget {
                 ]
               : const [
                   Text(
-                    'Neue Werte kommen, sobald Google Health das Armband '
-                    'synchronisiert hat.',
+                    'Neue Werte kommen, sobald sich dein Tracker mit seiner '
+                    'App synchronisiert hat.',
                   ),
                 ],
         ),
@@ -194,8 +197,8 @@ class _Privacy extends StatelessWidget {
             'Health Connect speichert sie nur auf diesem Handy und gibt sie '
             'nur Apps, denen du es einzeln erlaubt hast. In Health Connect '
             'zeigt „App-Berechtigungen“ alle Apps mit Zugriff. Dort kannst du '
-            'ihn jeder anderen App entziehen, dann liest nur OpenFitBike mit.\n\n'
-            'OpenFitBike liest nur und schickt keine Gesundheitsdaten ins '
+            'ihn jeder anderen App entziehen, dann liest nur OpenHikeAndBike mit.\n\n'
+            'OpenHikeAndBike liest nur und schickt keine Gesundheitsdaten ins '
             'Internet.',
           ),
         ],
@@ -217,15 +220,15 @@ class _Finding extends StatelessWidget {
         Icons.check_circle,
         scheme.primary,
         'Zuletzt ${formatAge(DateTime.now().difference(sample!.end ?? sample.time))}, '
-            'aus ${sample.source}',
+            'von ${finding.origin!.text}',
       ),
       HealthState.empty => (
         Icons.remove_circle_outline,
         scheme.outline,
         finding.sharedByGoogle
             ? 'Erlaubt, aber in Health Connect liegt nichts'
-            : 'Nichts da. Google Health gibt diesen Wert laut Google nicht '
-                  'weiter.',
+            : 'Erlaubt, aber in Health Connect liegt nichts. Google Health '
+                  'zum Beispiel gibt diesen Wert nicht weiter.',
       ),
       HealthState.notAllowed => (
         Icons.lock_outline,

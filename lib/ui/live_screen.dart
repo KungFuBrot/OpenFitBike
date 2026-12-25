@@ -45,7 +45,11 @@ class _LiveScreenState extends State<LiveScreen> {
     if (!changed && _seenRead == _live.lastRead) return;
     _allowed = allowed;
     _seenRead = _live.lastRead;
-    if (_live.access == HealthAccess.granted) _sleep.load(force: changed);
+    if (_live.connected) {
+      _sleep.load(force: changed);
+    } else {
+      _sleep.forget();
+    }
   }
 
   Future<void> _refresh() async {
@@ -92,11 +96,12 @@ class _LiveScreenState extends State<LiveScreen> {
           ),
           VisibleBuilder(
             listenable: _sleep,
-            builder: (_) => _sleep.last == null && _sleep.loaded
-                ? const _NoSleepCard()
-                : _SleepCard(_sleep.last),
+            builder: (_) => _SleepCard(_sleep.last),
           ),
-          VisibleBuilder(listenable: _live, builder: (_) => _Values(_live)),
+          VisibleBuilder(
+            listenable: Listenable.merge([_live, _sleep]),
+            builder: (_) => _Values(_live, hasSleep: _sleep.last != null),
+          ),
         ],
       ),
     ),
@@ -170,7 +175,7 @@ class _HeartRateCard extends StatelessWidget {
                     (null, _) => 'Noch kein Puls.',
                     (_, false) => 'Gemessen ${formatAge(age!)}',
                     (final heart?, true) when maximum != null =>
-                      'Zone ${HeartZone.of(heart.value, maximum).label}, '
+                      '${HeartZone.of(heart.value, maximum).title}, '
                           '${(100 * heart.value / maximum).round()} % vom '
                           'Maximalpuls',
                     _ => 'Live',
@@ -302,9 +307,9 @@ class _SleepCard extends StatelessWidget {
   }
 }
 
-/// Stands in for the last night while Health Connect has none.
-class _NoSleepCard extends StatelessWidget {
-  const _NoSleepCard();
+/// Stands in for all values while Health Connect is empty.
+class _NoValuesCard extends StatelessWidget {
+  const _NoValuesCard();
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -312,11 +317,12 @@ class _NoSleepCard extends StatelessWidget {
     child: Card(
       clipBehavior: Clip.antiAlias,
       child: ListTile(
-        leading: const Icon(Icons.bedtime_outlined),
-        title: const Text('Noch kein Schlaf'),
+        leading: const Icon(Icons.watch_outlined),
+        title: const Text('Noch keine Werte'),
         subtitle: const Text(
-          'Das Armband erkennt ihn, aber Google Health hat ihn noch nicht an '
-          'Health Connect weitergegeben. Tippe hier für die Einrichtung.',
+          'Health Connect ist verbunden, liefert aber nichts Aktuelles. Die '
+          'App deines Trackers muss ihre Daten dorthin weitergeben. Tippe '
+          'hier für die Einrichtung.',
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => openHealthCheck(context),
@@ -327,8 +333,9 @@ class _NoSleepCard extends StatelessWidget {
 
 /// Everything from Health Connect, in groups.
 class _Values extends StatelessWidget {
-  const _Values(this.live);
+  const _Values(this.live, {required this.hasSleep});
   final LiveController live;
+  final bool hasSleep;
 
   static const _groups = [
     (
@@ -354,12 +361,14 @@ class _Values extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = live.values;
-    if (live.access != HealthAccess.granted) {
+    if (!live.connected) {
       return Padding(
         padding: const EdgeInsets.only(top: 12),
         child: _AccessCard(live),
       );
     }
+    final empty = !live.hasValues && !hasSleep;
+    if (empty && live.lastRead != null) return const _NoValuesCard();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -383,15 +392,17 @@ class _Values extends StatelessWidget {
                       ),
                       note: _age(sample.time),
                     )
-                  // Always shown: early in the morning there are none yet, and a
-                  // missing field would look forgotten.
-                  else if (kind == HealthKind.steps)
+                  // Early in the morning there are none yet, and a missing
+                  // field would look forgotten.
+                  else if (kind == HealthKind.steps && !empty)
                     const HealthTile(HealthKind.steps, '–', note: 'noch keine'),
               ]
               case final tiles when tiles.isNotEmpty)
             HealthTiles(title, tiles),
+        if (live.tracker case final tracker?) _Origin(tracker),
         // Only while there is something to do. Later it is in the settings.
-        if (live.moreToAllow || values.length < 4)
+        if (live.lastRead != null &&
+            (live.moreToAllow || values.length < 4 || !hasSleep))
           TextButton(
             onPressed: () => openHealthCheck(context),
             child: const Text('Warum fehlen Werte?'),
@@ -404,6 +415,33 @@ class _Values extends StatelessWidget {
   static String? _age(DateTime time) {
     final age = DateTime.now().difference(time);
     return age.inHours < 24 ? null : formatAge(age);
+  }
+}
+
+/// Which device the values come from.
+class _Origin extends StatelessWidget {
+  const _Origin(this.tracker);
+  final HealthOrigin tracker;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final faint = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+      child: Row(
+        children: [
+          Icon(Icons.watch_outlined, size: 16, color: faint),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Werte von ${tracker.text}',
+              style: theme.textTheme.bodySmall?.copyWith(color: faint),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -421,7 +459,10 @@ class _AccessCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Schlaf und Gesundheit', style: theme.textTheme.titleMedium),
+            Text(
+              'Health Connect verbinden',
+              style: theme.textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             ...switch (live.access) {
               HealthAccess.unavailable => const [
@@ -437,9 +478,10 @@ class _AccessCard extends StatelessWidget {
               ],
               HealthAccess.notGranted => [
                 const Text(
-                  'Google Health legt die Daten des Fitbit Air in Health '
-                  'Connect ab. Erlaube der App, sie zu lesen. Andere Apps '
-                  'bekommen dadurch keinen Zugriff.',
+                  'Schlaf, Erholung und Schritte deines Fitness-Trackers '
+                  'erscheinen hier, sobald die App sie in Health Connect lesen '
+                  'darf. Welcher Tracker das ist, spielt keine Rolle. Andere '
+                  'Apps bekommen dadurch keinen Zugriff.',
                 ),
                 const SizedBox(height: 12),
                 FilledButton(

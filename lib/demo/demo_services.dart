@@ -73,7 +73,7 @@ class DemoSensor implements HeartRateSensor {
   Stream<List<FoundSensor>> search() async* {
     yield const [];
     await Future<void>.delayed(const Duration(milliseconds: 800));
-    yield const [FoundSensor('demo', 'Fitbit Air (Demo)')];
+    yield const [FoundSensor('demo', 'Pulsgurt (Demo)')];
   }
 
   @override
@@ -107,7 +107,8 @@ class DemoSensor implements HeartRateSensor {
 /// Behaves like a band that last synced a few minutes ago.
 class DemoHealth implements HealthSource {
   bool _granted = false;
-  static const _source = 'Google Health (Demo)';
+  static const _source = 'Tracker-App (Demo)';
+  static const _device = 'Fitness-Tracker (Demo)';
   static const _syncDelay = Duration(minutes: 7);
 
   @override
@@ -127,6 +128,8 @@ class DemoHealth implements HealthSource {
 
   @override
   Future<void> install() async {}
+  @override
+  Future<String> appName(String source) async => source;
 
   @override
   Future<List<HealthSample>> read(
@@ -147,6 +150,7 @@ class DemoHealth implements HealthSource {
           time: end.subtract(ago),
           value: value,
           source: _source,
+          device: _device,
         ),
       );
     }
@@ -163,6 +167,7 @@ class DemoHealth implements HealthSource {
             time: t,
             value: _demoHeartRate(t) - 50,
             source: _source,
+            device: _device,
           ),
         );
       }
@@ -381,7 +386,7 @@ Future<TourStore> demoStore() async {
         time: start,
         end: at(minutes * 60),
         value: minutes * (sport == Sport.hiking ? 5.5 : 8.5),
-        source: 'Google Health (Demo)',
+        source: 'Tracker-App (Demo)',
       ),
     ];
     final tour = Tour(

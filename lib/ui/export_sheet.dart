@@ -91,7 +91,7 @@ class _ExportSheetState extends State<_ExportSheet> {
                   RadioListTile(
                     contentPadding: EdgeInsets.zero,
                     value: ExportFormat.json,
-                    title: const Text('OpenFitBike-Datei'),
+                    title: const Text('OpenHikeAndBike-Datei'),
                     subtitle: Text(
                       widget.all
                           ? 'Alle Touren mit allen Daten und dein '

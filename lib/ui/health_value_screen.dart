@@ -301,7 +301,7 @@ class InfoCard extends StatelessWidget {
               const SizedBox(height: 12),
             ],
             Text(
-              'Quelle: ${info.source}. Die Werte vom Armband sind Schätzungen '
+              'Quelle: ${info.source}. Die Werte vom Tracker sind Schätzungen '
               'und keine Diagnose. Frag bei Beschwerden eine Ärztin oder einen '
               'Arzt.',
               style: theme.textTheme.bodySmall,

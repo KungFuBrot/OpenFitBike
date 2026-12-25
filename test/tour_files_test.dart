@@ -120,7 +120,7 @@ void main() {
     void expectSays(String content, String text) =>
         expect(() => TourFiles.decode(utf8.encode(content)), says(text));
     expectSays('hello', 'Unbekanntes Format');
-    expectSays('{"a":1}', 'keine OpenFitBike-Datei');
+    expectSays('{"a":1}', 'keine OpenHikeAndBike-Datei');
     expectSays('{"format":"openfit', 'beschädigt');
     expectSays(
       '{"format":"openfitbike","version":1,"tours":[{}]}',

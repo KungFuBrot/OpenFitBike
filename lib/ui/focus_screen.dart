@@ -1,0 +1,902 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controllers/live_controller.dart';
+import '../logic/analysis.dart';
+import '../logic/effort.dart';
+import '../logic/geo.dart';
+import '../logic/route_profile.dart';
+import '../logic/stats.dart';
+import '../models.dart';
+import '../services.dart';
+import '../services/heart_rate_sensor.dart';
+import 'chart.dart';
+import 'format.dart';
+import 'heart_colors.dart';
+import 'motion.dart';
+import 'opens_here.dart';
+import 'ride_map.dart';
+import 'ride_screen.dart';
+import 'sensor_sheet.dart';
+import 'sport_picker.dart';
+import 'stat_grid.dart';
+import 'tour_screen.dart';
+import 'way_bar.dart';
+
+Future<void> openFocus(BuildContext context) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const FocusScreen()));
+
+/// The heart rate for the way, null when it is not live.
+int? liveHeartRate(LiveController live) {
+  final heart = live.heartRate;
+  if (heart == null) return null;
+  final age = DateTime.now().difference(heart.time);
+  return age <= LiveController.live ? heart.value.round() : null;
+}
+
+IconData turnIcon(TurnKind kind) => switch (kind) {
+  TurnKind.straight => Icons.straight,
+  TurnKind.slightLeft => Icons.turn_slight_left,
+  TurnKind.left => Icons.turn_left,
+  TurnKind.sharpLeft => Icons.turn_sharp_left,
+  TurnKind.slightRight => Icons.turn_slight_right,
+  TurnKind.right => Icons.turn_right,
+  TurnKind.sharpRight => Icons.turn_sharp_right,
+  TurnKind.keepLeft => Icons.fork_left,
+  TurnKind.keepRight => Icons.fork_right,
+  TurnKind.uTurn => Icons.u_turn_left,
+  TurnKind.roundabout => Icons.roundabout_right,
+  TurnKind.arrive => Icons.flag,
+};
+
+enum _End { save, discard }
+
+/// The one screen for the way, while a tour is recorded, a route is followed,
+/// or both: map, turns, the most important numbers and the height profile.
+class FocusScreen extends StatefulWidget {
+  const FocusScreen({super.key});
+
+  @override
+  State<FocusScreen> createState() => _FocusScreenState();
+}
+
+class _FocusScreenState extends State<FocusScreen> with OpensHere {
+  late final _services = Services.of(context);
+  late final _navigation = _services.navigation;
+  late final _recorder = _services.recorder;
+  final _map = RideMapController();
+  bool _follow = true;
+  late final SteadyHeading _heading;
+
+  /// Stays the same while following. Reading it from the map would catch
+  /// values in the middle of a movement.
+  double _zoom = RideMap.guideZoom;
+
+  /// Where the map shows the user, before the first position the start of the
+  /// route. The first rough positions do not move it.
+  LatLng? _shown;
+
+  /// The position that was used last. Recording and navigation both report it.
+  TrackPoint? _seen;
+  Place? _announced;
+
+  /// The tour is being saved, and its page opens next.
+  bool _ending = false;
+
+  /// Keeps the time going while no positions arrive.
+  final _clock = ValueNotifier(0);
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    final way = _navigation.route?.points ?? const <LatLng>[];
+    _heading = SteadyHeading(startBearing(way));
+    _shown = _position ?? way.firstOrNull;
+    _seen = _point;
+    _announced = _navigation.reached;
+    _turn();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _clock.value++);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _navigation.addListener(_onProgress);
+      _recorder.addListener(_onProgress);
+      if (_shown == null) _locate();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _clock.dispose();
+    _navigation.removeListener(_onProgress);
+    _recorder.removeListener(_onProgress);
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    await locate();
+    if (!mounted || _shown != null || here == null) return;
+    setState(() => _shown = here);
+    if (_follow) _center();
+  }
+
+  TrackPoint? get _point =>
+      _navigation.active ? _navigation.position : _recorder.lastPoint;
+
+  /// On the line of the route while the user is near it.
+  LatLng? get _position {
+    final progress = _navigation.progress;
+    if (progress != null && !progress.isOff) return progress.position;
+    return _point?.position;
+  }
+
+  void _onProgress() {
+    final reached = _navigation.reached;
+    if (reached != null && !identical(reached, _announced)) {
+      _announced = reached;
+      showProblem(context, 'Zwischenziel erreicht: ${reached.name}');
+    }
+    final point = _point;
+    if (point == null || identical(point, _seen)) return;
+    _seen = point;
+    _turn();
+    final position = _position!;
+    if (!isMovement(_shown, position, point.accuracy)) return;
+    _shown = position;
+    if (_follow) _center();
+  }
+
+  /// Takes over the direction of the ride. At a standstill GPS knows none.
+  void _turn() {
+    final p = _point;
+    final sport = _navigation.route?.sport ?? _recorder.tour?.sport;
+    final fastEnough = (p?.speed ?? 0) >= (sport?.minHeadingSpeed ?? 0);
+    final exact = (p?.accuracy ?? 0) <= roughAccuracy;
+    if (fastEnough && exact && p?.heading != null) _heading.add(p!.heading!);
+  }
+
+  void _center() {
+    if (_shown case final shown?) _map.follow(shown, _zoom, _heading.degrees);
+  }
+
+  (PlannedRoute, List<RoutePart>, RouteProfile?)? _prepared;
+
+  /// Calculated once per route: the map draws the line again for a new list.
+  (List<RoutePart>, RouteProfile?) _partsOf(PlannedRoute route) {
+    var known = _prepared;
+    if (known == null || !identical(known.$1, route)) {
+      known = _prepared = (
+        route,
+        routeParts(route, RouteColors.ways),
+        RouteProfile.of(route),
+      );
+    }
+    return (known.$2, known.$3);
+  }
+
+  Future<void> _record() async {
+    final problem = await _services.startTour();
+    if (problem != null && mounted) showProblem(context, problem);
+  }
+
+  /// Ends only the navigation while a tour goes on.
+  Future<void> _endNavigation() async {
+    final navigator = Navigator.of(context);
+    if (!_recorder.active) {
+      await _navigation.stop();
+      navigator.pop();
+      return;
+    }
+    final sure =
+        _navigation.arrived ||
+        await _ask(
+          'Navigation beenden?',
+          'Die Aufzeichnung läuft weiter.',
+          'Beenden',
+        );
+    if (sure) await _navigation.stop();
+  }
+
+  Future<bool> _ask(String title, String text, String yes) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(yes),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Ends the tour, and the navigation with it. Shows how it went.
+  Future<void> _end() async {
+    final choice = await showDialog<_End>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Aufzeichnung beenden?'),
+        content: Text(
+          'Danach siehst du die Auswertung. Du findest sie später unter '
+          '„Touren“.'
+          '${_navigation.active ? ' Die Navigation endet auch.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, _End.discard),
+            child: const Text('Verwerfen'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Weiter aufzeichnen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _End.save),
+            child: const Text('Speichern'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == _End.discard &&
+        !await _ask(
+          'Tour wirklich verwerfen?',
+          'Die Aufzeichnung wird endgültig gelöscht.',
+          'Verwerfen',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    setState(() => _ending = true);
+    try {
+      final tour = choice == _End.save ? await _recorder.stop() : null;
+      if (choice == _End.discard) await _recorder.discard();
+      await _navigation.stop();
+      if (!mounted) return;
+      if (tour == null) return navigator.pop();
+      unawaited(
+        navigator.pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => TourScreen(tour.id)),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _ending = false);
+      showProblem(
+        context,
+        'Das hat nicht geklappt. Die Daten sind noch da, versuche es noch '
+        'einmal.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ending) {
+      return const PopScope(
+        canPop: false,
+        child: Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Wird gespeichert …'),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      body: Column(
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([_navigation, _recorder]),
+            builder: _buildTop,
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Column(
+                children: [
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([_navigation, _recorder]),
+                      builder: _buildMap,
+                    ),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([
+                        _navigation,
+                        _recorder,
+                        _services.live,
+                        _services.settings,
+                        _clock,
+                      ]),
+                      builder: (context, _) => _buildPanel(
+                        context,
+                        constraints.maxHeight - bottom - _leastMap,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// So much of the map stays, whatever the size of the display and the
+  /// letters.
+  static const _leastMap = 120.0;
+
+  /// The next turn, or the name of the tour.
+  Widget _buildTop(BuildContext context, Widget? _) {
+    final route = _navigation.route;
+    final progress = _navigation.progress;
+    return Column(
+      children: [
+        if (route != null) _banner(context) else _title(context),
+        // Already there before the first position, so that the map keeps its
+        // size.
+        if ((progress == null ? route?.vias.firstOrNull : progress.via)
+            case final via?)
+          _viaStrip(context, via.place, progress?.distanceToVia),
+      ],
+    );
+  }
+
+  Widget _buildMap(BuildContext context, Widget? _) {
+    final route = _navigation.route;
+    final shown = _shown;
+    return Stack(
+      children: [
+        RideMap(
+          controller: _map,
+          ready: shown != null || mapReady(context),
+          sport:
+              route?.sport ?? _recorder.tour?.sport ?? _services.settings.sport,
+          route: route?.points ?? const [],
+          routeParts: route == null ? const [] : _partsOf(route).$1,
+          track: _recorder.line,
+          trackEnd: _recorder.lineEnd,
+          trackBreaks: _recorder.breaks,
+          destination: route?.destination.position,
+          vias: [
+            for (final v in route?.vias ?? const <Via>[]) v.place.position,
+          ],
+          position: _point == null ? here : shown,
+          heading: _heading.degrees,
+          guide: shown == null
+              ? null
+              : (position: shown, bearing: _heading.degrees),
+          onReady: () {
+            if (_follow) _center();
+          },
+          onMoved: () {
+            if (_follow) setState(() => _follow = false);
+          },
+        ),
+        Positioned(
+          left: 12,
+          right: 12,
+          top: 12,
+          child: ListenableBuilder(
+            listenable: _clock,
+            builder: (_, _) => switch (_hint) {
+              (final icon, final text) => Center(
+                child: Chip(avatar: Icon(icon, size: 18), label: Text(text)),
+              ),
+              null => const SizedBox.shrink(),
+            },
+          ),
+        ),
+        if (!_follow)
+          Positioned(
+            right: 12,
+            bottom: 36,
+            child: FloatingActionButton.extended(
+              heroTag: null,
+              onPressed: () {
+                setState(() => _follow = true);
+                _zoom = _map.zoomFrom(15, RideMap.guideZoom);
+                _center();
+              },
+              icon: const Icon(Icons.navigation),
+              label: const Text('Zentrieren'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Shown on the map during a pause and while something is wrong.
+  (IconData, String)? get _hint {
+    if (!_recorder.active) return null;
+    if (_recorder.paused) {
+      final time = formatDuration(_recorder.resting);
+      return (
+        Icons.pause,
+        _recorder.forgotPause
+            ? 'Du bewegst dich, aber es ist Pause ($time)'
+            : 'Pause seit $time',
+      );
+    }
+    final point = _recorder.lastPoint;
+    // The banner says so already.
+    if (point == null) {
+      return _navigation.active ? null : (Icons.gps_not_fixed, 'Suche GPS …');
+    }
+    final accuracy = point.accuracy ?? 0;
+    return accuracy > TrackStats.maxAccuracy
+        ? (Icons.gps_not_fixed, 'GPS ungenau (± ${accuracy.round()} m)')
+        : null;
+  }
+
+  /// Takes the place of the turns on a tour without a route.
+  Widget _title(BuildContext context) {
+    final theme = Theme.of(context);
+    final tour = _recorder.tour;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            const BackButton(),
+            Icon(
+              sportIcon(tour?.sport ?? _services.settings.sport),
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tour?.name ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPanel(BuildContext context, double most) {
+    final tour = _recorder.tour;
+    final route = _navigation.route;
+    final profile = _profile(context, route);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // With big letters the numbers scroll, so that some map is left.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: max(0, most - 72)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _pulse(context)),
+                    Expanded(child: _speed(context)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (_stats(tour, route) case final stats)
+                  StatGrid(
+                    stats,
+                    columns: route != null && tour != null ? 4 : 3,
+                  ),
+                ?profile,
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: tour == null ? _navigationButtons() : _tourButtons(context),
+        ),
+      ],
+    );
+  }
+
+  Widget _pulse(BuildContext context) {
+    final live = _services.live;
+    final scheme = Theme.of(context).colorScheme;
+    final maximum = _services.settings.maxHeartRate;
+    final heart = liveHeartRate(live);
+    return _BigNumber(
+      icon: Icons.favorite,
+      color: heart == null
+          ? scheme.outline
+          : heartColor(heart.toDouble(), maximum),
+      value: heart == null ? '–' : '$heart',
+      unit: 'bpm',
+      note: heart != null
+          ? (maximum == null ? 'Puls' : HeartZone.of(heart, maximum).title)
+          : live.sensorName == null
+          ? 'Pulssensor verbinden'
+          : live.sensorState == SensorState.connected
+          ? 'Puls'
+          : 'Sensor wird gesucht',
+      onTap: () => showSensorSheet(context),
+    );
+  }
+
+  Widget _speed(BuildContext context) {
+    final speed = _point?.speed;
+    return _BigNumber(
+      icon: Icons.speed,
+      color: ChartColors.speed(context),
+      value: speed == null ? '–' : formatSpeed(speed).replaceFirst(' km/h', ''),
+      unit: 'km/h',
+      note: 'Tempo',
+    );
+  }
+
+  List<Stat> _stats(Tour? tour, PlannedRoute? route) {
+    final progress = _navigation.progress;
+    final guidance = [
+      if (route != null) ...[
+        Stat('Noch', formatDistance(progress?.remaining ?? route.distance)),
+        Stat(
+          'Ankunft',
+          formatTime(
+            DateTime.now().add(progress?.remainingTime ?? route.duration),
+          ),
+        ),
+      ],
+    ];
+    if (tour == null) return guidance;
+    final stats = _recorder.stats;
+    final settings = _services.settings;
+    final body = settings.bodyFor(tour);
+    final energy = settings.energyOf(_recorder.snapshot!);
+    final cycling = tour.sport == Sport.cycling;
+    return [
+      Stat('Zeit', formatDuration(_recorder.elapsed)),
+      Stat('Strecke', formatDistance(stats.distance)),
+      ...guidance,
+      Stat('Ø Tempo', formatSpeed(stats.averageSpeed)),
+      Stat('Anstieg', '${stats.ascent.round()} m'),
+      if (_recorder.steps case final steps?)
+        Stat('Schritte', formatNumber(steps.toDouble())),
+      // Without a weight there is nothing to estimate from.
+      if (body.weight != null) ...[
+        Stat('Energie', energy == null ? '–' : formatEnergy(energy)),
+        if (cycling && !body.bike.hasMotor)
+          Stat('Leistung', switch (_recorder.paused
+              ? null
+              : currentPower(_recorder.track, body)) {
+            final power? => formatPower(power),
+            null => '–',
+          }),
+      ],
+    ];
+  }
+
+  /// The heights of the route with the user on it, or of the way so far.
+  Widget? _profile(BuildContext context, PlannedRoute? route) {
+    final planned = route == null ? null : _partsOf(route).$2;
+    if (planned == null && !_recorder.active) return null;
+    final along = _navigation.progress?.along ?? 0;
+    final points = planned?.points ?? _recorder.profile;
+    final theme = Theme.of(context);
+    if (points.length < 2) {
+      return const SizedBox(
+        height: _profileHeight,
+        child: Center(child: Text('Das Höhenprofil entsteht unterwegs.')),
+      );
+    }
+    final marker = planned == null ? points.last.x : along;
+    return SizedBox(
+      height: _profileHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            [
+              'Höhe ${valueAt(points, marker).round()} m',
+              if (planned != null)
+                'noch ${planned.climbAfter(along).round()} m bergauf',
+            ].join('  ·  '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => LineChart(
+                label: 'Höhenprofil',
+                points: points,
+                color: ChartColors.elevation(context),
+                height: constraints.maxHeight,
+                maxGap: double.infinity,
+                minSpanY: 20,
+                marker: marker,
+                formatX: formatDistance,
+                formatY: (y) => '${y.round()} m',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _profileHeight = 118.0;
+
+  static const _buttonSize = Size.fromHeight(56);
+
+  Widget _tourButtons(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final paused = _recorder.paused;
+    return Row(
+      children: [
+        Expanded(
+          child: paused
+              ? FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: _buttonSize),
+                  onPressed: _recorder.resume,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Weiter'),
+                )
+              : FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(minimumSize: _buttonSize),
+                  onPressed: _recorder.busy ? null : _recorder.pause,
+                  icon: const Icon(Icons.pause),
+                  label: const Text('Pause'),
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: _buttonSize,
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: _recorder.busy ? null : _end,
+            icon: const Icon(Icons.stop),
+            label: const Text('Beenden'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _navigationButtons() => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: _buttonSize),
+          onPressed: _recorder.busy ? null : _record,
+          icon: const Icon(Icons.fiber_manual_record),
+          label: const Text('Aufzeichnen'),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: FilledButton(
+          style: FilledButton.styleFrom(minimumSize: _buttonSize),
+          onPressed: _endNavigation,
+          child: const Text('Navigation beenden'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _viaStrip(BuildContext context, Place place, double? distance) =>
+      Padding(
+        padding: const EdgeInsets.only(left: 16, right: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                distance == null
+                    ? 'Zwischenziel: ${place.name}'
+                    : 'Zwischenziel in ${formatDistance(distance)}: '
+                          '${place.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
+              onPressed: _navigation.rerouting || distance == null
+                  ? null
+                  : () async {
+                      final problem = await _navigation.skipVia();
+                      if (problem != null && context.mounted) {
+                        showProblem(context, problem);
+                      }
+                    },
+              child: const Text('Überspringen'),
+            ),
+          ],
+        ),
+      );
+
+  Widget _banner(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final progress = _navigation.progress;
+    final off = progress?.isOff ?? false;
+    final turn = progress?.turn;
+    final (icon, title, subtitle) = switch (null) {
+      _ when _navigation.arrived => (
+        Icons.flag,
+        'Ziel erreicht',
+        _navigation.route?.destination.name ?? '',
+      ),
+      _ when _navigation.rerouting => (
+        Icons.sync,
+        _navigation.route?.given ?? false
+            ? 'Weg zur Tour wird berechnet'
+            : 'Neue Route wird berechnet',
+        '',
+      ),
+      _ when off => (
+        Icons.wrong_location_outlined,
+        'Abseits der Route',
+        _navigation.message ??
+            '${formatDistance(progress!.offDistance)} entfernt',
+      ),
+      _ when progress == null => (Icons.gps_not_fixed, 'Suche GPS …', ''),
+      _ => (
+        turnIcon(turn!.kind),
+        formatTurnDistance(progress.distanceToTurn!),
+        turn.kind == TurnKind.arrive ? 'bis zum Ziel' : turn.text,
+      ),
+    };
+    final background = off ? scheme.errorContainer : scheme.primaryContainer;
+    final ink = off ? scheme.onErrorContainer : scheme.onPrimaryContainer;
+    return AnimatedContainer(
+      duration: motion(context, 300),
+      color: background,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              // A new instruction pops in, so that it is noticed.
+              AnimatedSwitcher(
+                duration: motion(context, 300),
+                switchInCurve: Curves.easeOutBack,
+                transitionBuilder: (child, animation) => ScaleTransition(
+                  scale: animation,
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: Icon(
+                  icon,
+                  key: ValueKey((icon, turn?.pointIndex)),
+                  size: 56,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: ConstrainedBox(
+                  // Room for two lines below the title. A banner that grows
+                  // and shrinks would change the size of the map.
+                  constraints: BoxConstraints(
+                    minHeight: MediaQuery.textScalerOf(context).scale(84),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: ink,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty)
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: ink,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_recorder.active)
+                IconButton(
+                  tooltip: 'Navigation beenden',
+                  onPressed: _endNavigation,
+                  icon: Icon(Icons.close, color: ink),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A number that can be read at a glance while riding.
+class _BigNumber extends StatelessWidget {
+  const _BigNumber({
+    required this.icon,
+    required this.color,
+    required this.value,
+    required this.unit,
+    required this.note,
+    this.onTap,
+  });
+  final IconData icon;
+  final Color color;
+  final String value;
+  final String unit;
+  final String note;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final faint = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              children: [
+                Icon(icon, color: color, size: 28),
+                const SizedBox(width: 8),
+                Text(
+                  value,
+                  style: theme.textTheme.displaySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(unit, style: faint),
+              ],
+            ),
+          ),
+          Text(
+            note,
+            style: faint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}

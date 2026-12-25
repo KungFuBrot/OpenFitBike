@@ -13,6 +13,7 @@ class TourView {
   const TourView({
     required this.tour,
     required this.line,
+    required this.breaks,
     required this.heart,
     required this.speed,
     required this.elevation,
@@ -28,6 +29,11 @@ class TourView {
 
   /// The way, without points that nobody would see.
   final List<LatLng> line;
+
+  /// Points of [line] after which there was a pause.
+  final Set<int> breaks;
+
+  /// Over the time without the pauses, like everything else over time.
   final List<ChartPoint> heart;
 
   /// Kilometres per hour over time.
@@ -44,56 +50,71 @@ class TourView {
 
   static TourView of(TourData data, Body body) {
     final tour = data.tour;
+    final pauses = tour.pauses;
     double seconds(DateTime t) =>
-        t.difference(tour.start).inMilliseconds / 1000;
+        (t.difference(tour.start) - pauses.between(tour.start, t))
+            .inMilliseconds /
+        1000;
 
     final speed = <ChartPoint>[];
     final elevation = <ChartPoint>[];
+    final line = <LatLng>[];
+    final breaks = <int>{};
     final stats = TrackStats(tour.sport);
-    TrackPoint? previous;
-    for (final p in data.track) {
-      final before = stats.distance;
-      stats.add(p);
-      if (p.elevation case final e?
-          when elevation.isEmpty || stats.distance > before) {
-        elevation.add(ChartPoint(stats.distance, e));
+    final stretches = pauses.split(data.track, (p) => p.time);
+    for (final stretch in stretches) {
+      stats.newStretch();
+      if (line.isNotEmpty) breaks.add(line.length - 1);
+      line.addAll(simplify([for (final p in stretch) p.position], 2));
+      TrackPoint? previous;
+      for (final p in stretch) {
+        final before = stats.distance;
+        stats.add(p);
+        if (p.elevation case final e?
+            when elevation.isEmpty || stats.distance > before) {
+          elevation.add(ChartPoint(stats.distance, e));
+        }
+        final last = previous;
+        previous = p;
+        if (last == null) continue;
+        final dt = p.time.difference(last.time).inMilliseconds / 1000;
+        if (dt <= 0) continue;
+        final value =
+            p.speed ?? distanceBetween(last.position, p.position) / dt;
+        if (value < 35) speed.add(ChartPoint(seconds(p.time), value * 3.6));
       }
-      final last = previous;
-      previous = p;
-      if (last == null) continue;
-      final dt = p.time.difference(last.time).inMilliseconds / 1000;
-      if (dt <= 0) continue;
-      final value = p.speed ?? distanceBetween(last.position, p.position) / dt;
-      if (value < 35) speed.add(ChartPoint(seconds(p.time), value * 3.6));
     }
     final cycling = tour.sport == Sport.cycling;
+    List<PowerStretch> power([
+      Duration stretch = const Duration(seconds: 30),
+    ]) => [
+      if (cycling)
+        for (final part in stretches)
+          ...estimatePower(part, body, stretch: stretch),
+    ];
     return TourView(
       tour: tour,
-      line: simplify([for (final p in data.track) p.position], 2),
+      line: line,
+      breaks: breaks,
       heart: thinOut([
         for (final s in mergeHeartRate(data.health))
-          ChartPoint(seconds(s.time), s.value),
+          if (!pauses.cover(s.time)) ChartPoint(seconds(s.time), s.value),
       ]),
       speed: thinOut(speed),
       elevation: thinOut(elevation),
-      power: cycling
-          ? thinOut([
-              for (final p in estimatePower(
-                data.track,
-                body,
-                stretch: const Duration(minutes: 1),
-              ))
-                ChartPoint(seconds(p.time), p.watts),
-            ])
-          : const [],
+      power: thinOut([
+        for (final p in power(const Duration(minutes: 1)))
+          ChartPoint(seconds(p.time), p.watts),
+      ]),
       descent: stats.descent,
       highest: stats.highest,
-      averagePower: cycling ? meanPower(estimatePower(data.track, body)) : null,
+      averagePower: meanPower(power()),
       steps: amountWithin(
         data.health,
         HealthKind.steps,
         tour.start,
         tour.end ?? tour.start,
+        pauses,
       ),
       oxygen: data.health
           .where((s) => s.kind == HealthKind.oxygen)

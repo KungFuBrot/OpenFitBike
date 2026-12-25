@@ -42,6 +42,7 @@ class LineChart extends StatefulWidget {
     this.minSpanY = 1,
     this.colorAt,
     this.band,
+    this.marker,
     this.height = 140,
   });
 
@@ -67,6 +68,9 @@ class LineChart extends StatefulWidget {
 
   /// The usual range, shown as a stripe behind the line.
   final (double, double)? band;
+
+  /// Marks a place on the line. What lies ahead of it is paler.
+  final double? marker;
   final double height;
 
   @override
@@ -140,6 +144,7 @@ class _LineChartState extends State<LineChart>
                 minSpanY: widget.minSpanY,
                 colorAt: widget.colorAt,
                 band: widget.band,
+                marker: widget.marker,
                 touchX: _touchX,
                 reveal: _reveal,
               ),
@@ -166,6 +171,7 @@ class _LinePainter extends CustomPainter {
     required this.minSpanY,
     required this.colorAt,
     required this.band,
+    required this.marker,
     required this.touchX,
     required this.reveal,
   }) : super(repaint: reveal);
@@ -183,6 +189,7 @@ class _LinePainter extends CustomPainter {
   final double minSpanY;
   final Color Function(double y)? colorAt;
   final (double, double)? band;
+  final double? marker;
   final double? touchX;
   final Animation<double> reveal;
 
@@ -272,16 +279,9 @@ class _LinePainter extends CustomPainter {
       for (var i = 0; i <= 12; i++)
         colorAt?.call(y1 - (y1 - y0) * i / 12) ?? color,
     ];
-    canvas
+    void draw(double from, double to, double strength) => canvas
       ..save()
-      ..clipRect(
-        Rect.fromLTRB(
-          0,
-          0,
-          _left + (width + _right) * reveal.value,
-          size.height,
-        ),
-      )
+      ..clipRect(Rect.fromLTRB(from, 0, to, size.height))
       ..drawPath(
         area,
         Paint()
@@ -290,7 +290,9 @@ class _LinePainter extends CustomPainter {
             end: Alignment.bottomCenter,
             colors: [
               for (final (i, c) in shades.indexed)
-                c.withValues(alpha: 0.24 - 0.22 * i / (shades.length - 1)),
+                c.withValues(
+                  alpha: strength * (0.24 - 0.22 * i / (shades.length - 1)),
+                ),
             ],
           ).createShader(plot),
       )
@@ -300,7 +302,7 @@ class _LinePainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: shades,
+            colors: [for (final c in shades) c.withValues(alpha: strength)],
           ).createShader(plot)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
@@ -308,6 +310,25 @@ class _LinePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       )
       ..restore();
+
+    final drawn = _left + (width + _right) * reveal.value;
+    if (marker?.clamp(x0, x1).toDouble() case final x?) {
+      final at = Offset(px(x), py(valueAt(points, x)));
+      draw(0, min(at.dx, drawn), 1);
+      if (at.dx < drawn) draw(at.dx, drawn, 0.45);
+      canvas
+        ..drawLine(
+          Offset(at.dx, _top),
+          Offset(at.dx, floor),
+          Paint()
+            ..color = ink
+            ..strokeWidth = 1.5,
+        )
+        ..drawCircle(at, 8, Paint()..color = surface)
+        ..drawCircle(at, 6, Paint()..color = ink);
+    } else {
+      draw(0, drawn, 1);
+    }
 
     final touched = touchX;
     if (touched == null) return;
@@ -362,5 +383,6 @@ class _LinePainter extends CustomPainter {
       old.touchX != touchX ||
       old.color != color ||
       old.ink != ink ||
+      old.marker != marker ||
       old.band != band;
 }

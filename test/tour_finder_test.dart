@@ -79,7 +79,7 @@ void main() {
     );
     // There is no map engine in tests.
     services.settings.map = MapKind.classic;
-    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pumpWidget(OpenHikeAndBikeApp(services: services));
     await tester.pump();
     await tester.tap(find.text('Planen'));
     await tester.pumpAndSettle();

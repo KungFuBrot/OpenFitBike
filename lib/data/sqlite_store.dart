@@ -19,7 +19,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -38,7 +38,10 @@ class SqliteStore implements TourStore {
               heart_seconds TEXT,
               max_speed REAL,
               outline TEXT,
-              bike TEXT)''');
+              bike TEXT,
+              pauses TEXT,
+              note TEXT,
+              favorite INTEGER)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -80,6 +83,11 @@ class SqliteStore implements TourStore {
           }
           if (from < 5) {
             await db.execute('ALTER TABLE tours ADD COLUMN bike TEXT');
+          }
+          if (from < 6) {
+            await db.execute('ALTER TABLE tours ADD COLUMN pauses TEXT');
+            await db.execute('ALTER TABLE tours ADD COLUMN note TEXT');
+            await db.execute('ALTER TABLE tours ADD COLUMN favorite INTEGER');
           }
         },
       ),
@@ -179,6 +187,14 @@ class SqliteStore implements TourStore {
       'energy_kcal': t.energy,
       'max_speed': t.maxSpeed,
       'bike': t.bike?.name,
+      'note': t.note,
+      'favorite': t.favorite ? 1 : 0,
+      'pauses': t.pauses.isEmpty
+          ? null
+          : jsonEncode([
+              for (final p in t.pauses)
+                [p.from.millisecondsSinceEpoch, p.to?.millisecondsSinceEpoch],
+            ]),
       'outline': t.outline == null
           ? null
           : jsonEncode([
@@ -309,6 +325,12 @@ class SqliteStore implements TourStore {
     energy: r['energy_kcal'] as double?,
     maxSpeed: r['max_speed'] as double?,
     bike: BikeKind.values.asNameMap()[r['bike']],
+    note: r['note'] as String? ?? '',
+    favorite: r['favorite'] == 1,
+    pauses: [
+      for (final p in jsonDecode(r['pauses'] as String? ?? '[]') as List)
+        Pause(_time(p[0])!, _time(p[1])),
+    ],
     outline: switch (r['outline']) {
       final String json => [
         for (final p in jsonDecode(json) as List)

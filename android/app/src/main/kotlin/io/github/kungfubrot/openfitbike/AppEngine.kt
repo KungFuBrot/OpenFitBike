@@ -3,6 +3,7 @@ package io.github.kungfubrot.openfitbike
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -88,8 +89,17 @@ object AppEngine {
                     ),
                 ),
             )
+            "appName" -> result.success(appName(app, call.arguments as String))
             else -> result.notImplemented()
         }
+    }
+
+    /** The name of an installed app, null when there is none or it cannot be seen. */
+    private fun appName(app: Context, packageName: String): String? = try {
+        val packages = app.packageManager
+        packages.getApplicationLabel(packages.getApplicationInfo(packageName, 0)).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     private fun open(intent: Intent): Boolean {

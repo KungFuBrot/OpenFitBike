@@ -14,8 +14,15 @@ import 'tour_screen.dart';
 import 'visible_builder.dart';
 
 /// All saved tours, with import and export.
-class ToursScreen extends StatelessWidget {
+class ToursScreen extends StatefulWidget {
   const ToursScreen({super.key});
+
+  @override
+  State<ToursScreen> createState() => _ToursScreenState();
+}
+
+class _ToursScreenState extends State<ToursScreen> {
+  bool _onlyFavorites = false;
 
   Future<void> _import(BuildContext context) async {
     final services = Services.of(context);
@@ -106,10 +113,56 @@ class ToursScreen extends StatelessWidget {
                   ),
                 ),
               )
-            : _byMonth(library.tours),
+            : _list(library.tours),
       ),
     );
   }
+
+  Widget _list(List<Tour> tours) {
+    final favorites = [
+      for (final t in tours)
+        if (t.favorite) t,
+    ];
+    // The last one may have lost its star in the meantime.
+    final filtered = _onlyFavorites && favorites.isNotEmpty;
+    return Column(
+      children: [
+        if (favorites.isNotEmpty)
+          _FavoriteFilter(
+            favorites.length,
+            on: filtered,
+            onChanged: (on) => setState(() => _onlyFavorites = on),
+          ),
+        Expanded(child: _byMonth(filtered ? favorites : tours)),
+      ],
+    );
+  }
+}
+
+/// Turns the list into one of favourites, or back.
+class _FavoriteFilter extends StatelessWidget {
+  const _FavoriteFilter(
+    this.count, {
+    required this.on,
+    required this.onChanged,
+  });
+  final int count;
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: FilterChip(
+        avatar: on ? null : const Icon(Icons.star, size: 18),
+        label: Text('Favoriten ($count)'),
+        selected: on,
+        onSelected: onChanged,
+      ),
+    ),
+  );
 }
 
 /// The tours under the name of their month, with its kilometres.
@@ -222,9 +275,24 @@ class _TourCard extends StatelessWidget {
                         if (heart != null) 'Ø ${heart.round()} bpm',
                       ].join('  ·  '),
                     ),
+                    if (tour.note.isNotEmpty)
+                      Text(
+                        tour.note.replaceAll('\n', ' '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: faint,
+                      ),
                   ],
                 ),
               ),
+              if (tour.favorite)
+                Icon(
+                  Icons.star,
+                  size: 20,
+                  color: theme.colorScheme.tertiary,
+                  semanticLabel: 'Favorit',
+                ),
+              const SizedBox(width: 4),
               Icon(sportIcon(tour.sport), color: theme.colorScheme.primary),
               const SizedBox(width: 4),
             ],

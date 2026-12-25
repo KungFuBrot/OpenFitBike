@@ -11,6 +11,8 @@ import 'controllers/user_settings.dart';
 import 'data/sqlite_store.dart';
 import 'data/tour_store.dart';
 import 'demo/demo_services.dart';
+import 'logic/given_tour.dart';
+import 'models.dart';
 import 'services/health_source.dart';
 import 'services/heart_rate_sensor.dart';
 import 'services/location_source.dart';
@@ -63,6 +65,22 @@ class AppServices {
   late final Recorder recorder;
   late final NavigationController navigation;
   late final BackgroundController background;
+
+  /// Starts a tour, along the route while one is followed. With another [sport]
+  /// than that of the route it is a tour of its own. Returns null when it runs,
+  /// otherwise what is wrong.
+  Future<String?> startTour([Sport? sport]) {
+    final route = navigation.route;
+    final chosen = sport ?? route?.sport ?? settings.sport;
+    return recorder.start(
+      sport: chosen,
+      bike: settings.bike,
+      name: route?.sport == chosen ? route?.tourName : null,
+    );
+  }
+
+  /// A tour the user wants to do again. The planning page takes it.
+  final again = ValueNotifier<GivenTour?>(null);
 
   static Future<AppServices> real() async {
     final services = AppServices(

@@ -268,12 +268,14 @@ Map<String, Object?> _icons(String source, {required bool turning}) => {
 Map<String, Object?> lineShape(
   List<(double, double)> latLon, {
   List<(List<(double, double)>, String)> parts = const [],
+  Set<int> breaks = const {},
 }) => latLon.length < 2
     ? emptyShapes
     : {
         'type': 'FeatureCollection',
         'features': [
-          _lineFeature(latLon, null),
+          for (final part in splitAfter(latLon, breaks))
+            if (part.length > 1) _lineFeature(part, null),
           for (final (points, color) in parts)
             if (points.length > 1) _lineFeature(points, color),
         ],

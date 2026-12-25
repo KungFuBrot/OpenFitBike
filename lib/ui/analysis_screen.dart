@@ -15,7 +15,7 @@ import 'zone_bars.dart';
 
 enum _Metric {
   distance('Strecke'),
-  time('Zeit'),
+  time('Zeit in Bewegung'),
   ascent('Anstieg');
 
   const _Metric(this.label);
@@ -116,10 +116,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         title: 'Kilometer',
         children: [
           StatGrid([
+            _kilometres('Heute', sums.today),
             _kilometres('Diese Woche', sums.week),
             _kilometres('Dieser Monat', sums.month),
             _kilometres('Dieses Jahr', sums.year),
-            _kilometres('Heute', sums.today),
             _kilometres('Insgesamt', sums.all),
           ]),
         ],

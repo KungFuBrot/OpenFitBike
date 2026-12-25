@@ -1,4 +1,4 @@
-# OpenFitBike's rules for bike routes. Made from BRouter's "trekking" profile
+# OpenHikeAndBike's rules for bike routes. Made from BRouter's "trekking" profile
 # (https://github.com/abrensch/brouter). Changed: the cost of each kind of way,
 # the cost of the ground, and traffic, which no longer counts on cycle paths.
 #
@@ -76,7 +76,7 @@ assign correctMisplacedViaPointsDistance = 400 # %correctMisplacedViaPointsDista
 assign processUnusedTags            = false # %processUnusedTags% | Set true to output unused tags in data tab | boolean
 
 
-# OpenFitBike: how much each kind of ground costs extra, set by the app for the bike.
+# OpenHikeAndBike: how much each kind of ground costs extra, set by the app for the bike.
 assign   ground_fine     = 0.15  # %ground_fine% | fine gravel, compacted | number
 assign   ground_rough    = 0.8   # %ground_rough% | gravel, earth | number
 assign   ground_bad      = 2.5   # %ground_bad% | sand, mud, grass | number
@@ -298,7 +298,7 @@ assign town_penalty
 assign isresidentialorliving = or highway=residential|living_street living_street=yes
 
 #
-# OpenFitBike: extra cost of the ground. Without a surface tag, the grade of a
+# OpenHikeAndBike: extra cost of the ground. Without a surface tag, the grade of a
 # track decides, and a road counts as smooth.
 #
 assign ground =

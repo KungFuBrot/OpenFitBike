@@ -9,12 +9,13 @@ import 'ui/analysis_screen.dart';
 import 'ui/live_screen.dart';
 import 'ui/plan_screen.dart';
 import 'ui/ride_screen.dart';
+import 'ui/running_bar.dart';
 import 'ui/screen_on.dart';
 import 'ui/swipe_tabs.dart';
 import 'ui/tours_screen.dart';
 
-class OpenFitBikeApp extends StatelessWidget {
-  const OpenFitBikeApp({super.key, required this.services});
+class OpenHikeAndBikeApp extends StatelessWidget {
+  const OpenHikeAndBikeApp({super.key, required this.services});
   final AppServices services;
 
   @override
@@ -23,7 +24,7 @@ class OpenFitBikeApp extends StatelessWidget {
     child: ListenableBuilder(
       listenable: services.settings,
       builder: (context, home) => MaterialApp(
-        title: 'OpenFitBike',
+        title: 'OpenHikeAndBike',
         debugShowCheckedModeBanner: false,
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
@@ -100,11 +101,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
+  /// The planning page takes a tour that is to be done again.
+  void _onAgain() {
+    if (_services.again.value == null) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _tab = 2);
+  }
+
   bool _awake = false;
 
-  /// The display stays on during a tour and while navigating.
+  /// The display stays on during a tour and while navigating, but not in a
+  /// pause.
   void _keepAwake() {
-    final awake = _services.recorder.active || _services.navigation.active;
+    final recorder = _services.recorder;
+    final awake =
+        recorder.active && !recorder.paused || _services.navigation.active;
     if (awake == _awake) return;
     _awake = awake;
     keepScreenOn(awake);
@@ -113,6 +124,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _start() async {
     _services.recorder.addListener(_keepAwake);
     _services.navigation.addListener(_keepAwake);
+    _services.again.addListener(_onAgain);
     _services.live.resume();
     _services.background.start();
     unawaited(_services.sensor.restore());
@@ -149,6 +161,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _services.recorder.removeListener(_keepAwake);
     _services.navigation.removeListener(_keepAwake);
+    _services.again.removeListener(_onAgain);
     super.dispose();
   }
 
@@ -168,30 +181,39 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         AnalysisScreen(),
       ],
     ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (i) => setState(() => _tab = i),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.favorite_outline),
-          selectedIcon: Icon(Icons.favorite),
-          label: 'Live',
+    bottomNavigationBar: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const RunningBar(),
+        NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.favorite_outline),
+              selectedIcon: Icon(Icons.favorite),
+              label: 'Live',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.radio_button_checked),
+              label: 'Unterwegs',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: 'Planen',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.history),
+              selectedIcon: Icon(Icons.history),
+              label: 'Touren',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.insights),
+              label: 'Auswertung',
+            ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.radio_button_checked),
-          label: 'Unterwegs',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.map_outlined),
-          selectedIcon: Icon(Icons.map),
-          label: 'Planen',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.history),
-          selectedIcon: Icon(Icons.history),
-          label: 'Touren',
-        ),
-        NavigationDestination(icon: Icon(Icons.insights), label: 'Auswertung'),
       ],
     ),
   );

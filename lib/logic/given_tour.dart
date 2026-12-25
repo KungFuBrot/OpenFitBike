@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../data/tour_store.dart' show newId;
 import '../models.dart';
 import 'geo.dart';
+import 'stats.dart';
 
 /// A line, and the points after which nobody knows the way to the next one.
 typedef TourLine = ({List<LatLng> points, Set<int> gaps});
@@ -25,7 +26,52 @@ class GivenTour {
 
   /// The line of a route that was saved.
   GivenTour.of(PlannedRoute route)
-    : this(name: route.name, sport: route.sport, points: route.points);
+    : this(
+        name: route.name,
+        sport: route.sport,
+        points: route.points,
+        elevations: route.heights.isEmpty ? null : route.heights,
+      );
+
+  /// The way of a finished tour, to do it again. Null when it is too short to
+  /// be one.
+  static GivenTour? repeat(TourData data) {
+    final points = <LatLng>[];
+    final elevations = <double?>[];
+    final gaps = <int>{};
+    final stats = TrackStats(data.tour.sport);
+    for (final stretch in data.tour.pauses.split(data.track, (p) => p.time)) {
+      stats.newStretch();
+      final exact = [
+        for (final p in stretch)
+          if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) p,
+      ];
+      final heights = <double?>[];
+      for (final p in exact) {
+        stats.add(p);
+        heights.add(p.elevation == null ? null : stats.elevation);
+      }
+      if (exact.isEmpty) continue;
+      // Usually a pause ends where it began.
+      if (points.isNotEmpty &&
+          distanceBetween(points.last, exact.first.position) > 50) {
+        gaps.add(points.length - 1);
+      }
+      final line = [for (final p in exact) p.position];
+      for (final i in simplifiedIndexes(line, 3)) {
+        points.add(line[i]);
+        elevations.add(heights[i]);
+      }
+    }
+    if (points.length < 2 || lengthOf(points) < _shortest) return null;
+    return GivenTour(
+      name: data.tour.name,
+      sport: data.tour.sport,
+      points: points,
+      elevations: elevations,
+      gaps: gaps,
+    );
+  }
 
   final String name;
   final Sport sport;
@@ -216,17 +262,19 @@ bool closesLoop(List<LatLng> points) =>
     distanceBetween(points.first, points.last) <= 100 &&
     lengthOf(points) > 500;
 
-/// Metres up and down. Null without a height at every point. Small ups and
-/// downs are mostly errors of the measurement and do not count.
+/// Small ups and downs, in metres, are mostly errors of the measurement and do
+/// not count.
+const climbThreshold = 4.0;
+
+/// Metres up and down. Null without a height at every point.
 ({double up, double down})? climbOf(List<double?> elevations) {
-  const threshold = 4.0;
   var up = 0.0;
   var down = 0.0;
   double? base;
   for (final e in elevations) {
     if (e == null) return null;
     base ??= e;
-    if ((e - base).abs() < threshold) continue;
+    if ((e - base).abs() < climbThreshold) continue;
     if (e > base) {
       up += e - base;
     } else {
@@ -313,6 +361,7 @@ PlannedRoute plainRoute(GivenTour tour, {String? id}) {
     start: Place('Beginn der Tour', tour.points.first),
     destination: Place(tour.name, tour.points.last),
     points: tour.points,
+    heights: tour.elevations.nonNulls.isEmpty ? const [] : tour.elevations,
     turns: turnsAlong(tour.points),
     distance: tour.length,
     duration: tour.sport == Sport.hiking
@@ -331,6 +380,35 @@ PlannedRoute plainRoute(GivenTour tour, {String? id}) {
   );
 }
 
+/// GPS and maps disagree about heights by many metres. Lifts the [parts] that
+/// are a bare line, so that they meet the others without a step.
+List<PlannedRoute> levelHeights(List<PlannedRoute> parts) {
+  bool isBare(PlannedRoute p) => p.sections.isEmpty;
+  double? end(int i, double? Function(List<double?>) of) =>
+      i < 0 || i >= parts.length || isBare(parts[i])
+      ? null
+      : of(parts[i].heights);
+  return [
+    for (final (i, part) in parts.indexed)
+      () {
+        final own = part.heights;
+        final (first, last) = (own.firstOrNull, own.lastOrNull);
+        if (!isBare(part) || first == null || last == null) return part;
+        final before = end(i - 1, (h) => h.lastOrNull);
+        final after = end(i + 1, (h) => h.firstOrNull);
+        final atStart = before == null ? null : before - first;
+        final atEnd = after == null ? null : after - last;
+        final from = atStart ?? atEnd;
+        final to = atEnd ?? atStart;
+        if (from == null || to == null) return part;
+        return part.withHeights([
+          for (final (k, h) in own.indexed)
+            h == null ? null : h + from + (to - from) * k / (own.length - 1),
+        ]);
+      }(),
+  ];
+}
+
 /// Puts routes together that follow one another. The result keeps its line
 /// when the user leaves it.
 PlannedRoute joinRoutes(
@@ -341,6 +419,7 @@ PlannedRoute joinRoutes(
   List<Via> vias = const [],
 }) {
   final points = <LatLng>[];
+  final heights = <double?>[];
   final turns = <Turn>[];
   final sections = <WaySection>[];
   final seams = <int>[];
@@ -351,6 +430,10 @@ PlannedRoute joinRoutes(
     final offset = joined ? points.length - 1 : points.length;
     if (points.isNotEmpty) seams.add(offset);
     points.addAll(joined ? part.points.skip(1) : part.points);
+    final known = part.heights.isEmpty
+        ? List<double?>.filled(part.points.length, null)
+        : part.heights;
+    heights.addAll(joined ? known.skip(1) : known);
     turns.addAll([
       for (final t in part.turns)
         Turn(t.pointIndex + offset, t.kind, roundaboutExit: t.roundaboutExit),
@@ -387,6 +470,7 @@ PlannedRoute joinRoutes(
     start: parts.first.start,
     destination: destination,
     points: points,
+    heights: heights.nonNulls.isEmpty ? const [] : heights,
     turns: turns,
     distance: distance,
     duration: parts.fold(Duration.zero, (sum, p) => sum + p.duration),
@@ -416,6 +500,9 @@ PlannedRoute sliceRoute(PlannedRoute route, int from, int to) {
     start: Place(route.start.name, points.first),
     destination: Place(route.destination.name, points.last),
     points: points,
+    heights: route.heights.isEmpty
+        ? const []
+        : route.heights.sublist(from, to + 1),
     turns: [
       for (final t in route.turns)
         if (t.pointIndex >= from && t.pointIndex <= to)

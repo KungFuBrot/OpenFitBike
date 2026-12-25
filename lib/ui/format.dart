@@ -5,7 +5,7 @@ String _comma(double value, int digits) =>
     value.toStringAsFixed(digits).replaceAll('.', ',');
 
 String formatDistance(double metres) {
-  if (metres < 1000) return '${metres.round()} m';
+  if (metres.round() < 1000) return '${metres.round()} m';
   return '${_comma(metres / 1000, metres < 100000 ? 1 : 0)} km';
 }
 

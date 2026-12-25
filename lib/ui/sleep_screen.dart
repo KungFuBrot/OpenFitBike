@@ -294,9 +294,9 @@ class _NightViewState extends State<_NightView> {
         ),
         const SizedBox(height: 20),
         Text(
-          'Schlaf und Phasen erkennt dein Armband. Den Index berechnet diese '
+          'Schlaf und Phasen erkennt dein Tracker. Den Index berechnet diese '
           'App aus Dauer, Tief- und REM-Schlaf und Ruhe. Er kann vom Wert in '
-          'Google Health abweichen und ist keine Diagnose.',
+          'anderen Apps abweichen und ist keine Diagnose.',
           style: theme.textTheme.bodySmall,
         ),
       ],

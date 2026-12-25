@@ -1,6 +1,6 @@
 {
-    "name": "openfitbike",
-    "short_name": "openfitbike",
+    "name": "OpenHikeAndBike",
+    "short_name": "OpenHikeAndBike",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

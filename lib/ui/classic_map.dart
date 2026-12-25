@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../logic/pauses.dart';
 import 'motion.dart';
 import 'ride_map.dart';
 
@@ -83,6 +84,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       :routeParts,
       :track,
       :trackEnd,
+      :trackBreaks,
       :start,
       :destination,
       :vias,
@@ -91,6 +93,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       :guide,
       :openAt,
       :openZoom,
+      :onTap,
       :onLongPress,
       :drawLines,
     ) = widget.map;
@@ -124,6 +127,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
         backgroundColor: dark
             ? const Color(0xFF1B1F1E)
             : const Color(0xFFE0E0E0),
+        onTap: onTap == null ? null : (_, p) => onTap(p),
         onLongPress: onLongPress == null ? null : (_, p) => onLongPress(p),
         onMapReady: () {
           widget.map.controller?.attach(this);
@@ -137,7 +141,8 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
         if (dark) ColorFiltered(colorFilter: _dark, child: tiles) else tiles,
         if (route.length > 1)
           _Line(route, routeColor, parts: routeParts, animated: drawLines),
-        if (track.length > 1) _Line(track, trackColor, animated: drawLines),
+        if (track.length > 1)
+          _Line(track, trackColor, breaks: trackBreaks, animated: drawLines),
         if (trackEnd.length > 1) _Line(trackEnd, trackColor, animated: false),
         MarkerLayer(
           markers: [
@@ -174,9 +179,11 @@ class _Line extends StatefulWidget {
     this.points,
     this.color, {
     this.parts = const [],
+    this.breaks = const {},
     required this.animated,
   });
   final List<LatLng> points;
+  final Set<int> breaks;
   final Color color;
   final List<RoutePart> parts;
   final bool animated;
@@ -220,13 +227,14 @@ class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
 
   PolylineLayer _lineOf(List<LatLng> points) => PolylineLayer(
     polylines: [
-      Polyline(
-        points: points,
-        color: widget.color,
-        strokeWidth: 5,
-        borderColor: Colors.white,
-        borderStrokeWidth: 2,
-      ),
+      for (final part in splitAfter(points, widget.breaks))
+        Polyline(
+          points: part,
+          color: widget.color,
+          strokeWidth: 5,
+          borderColor: Colors.white,
+          borderStrokeWidth: 2,
+        ),
       for (final (part, color) in RoutePart.slice(
         widget.parts,
         widget.points,

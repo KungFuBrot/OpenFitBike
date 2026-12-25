@@ -126,7 +126,12 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     final map = widget.map;
     if (!map.drawLines) return;
     _setLine(MapSource.route, map.route, parts: map.routeParts, animated: true);
-    _setLine(MapSource.track, map.track, animated: true);
+    _setLine(
+      MapSource.track,
+      map.track,
+      breaks: map.trackBreaks,
+      animated: true,
+    );
   }
 
   /// Everything the app draws itself goes into the fresh style.
@@ -189,7 +194,12 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
       );
     }
     if (!identical(old?.track, map.track)) {
-      _setLine(MapSource.track, map.track, animated: map.drawLines);
+      _setLine(
+        MapSource.track,
+        map.track,
+        breaks: map.trackBreaks,
+        animated: map.drawLines,
+      );
     }
     if (!identical(old?.trackEnd, map.trackEnd)) {
       _setLine(MapSource.trackEnd, map.trackEnd, animated: false);
@@ -224,6 +234,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     List<LatLng> points, {
     required bool animated,
     List<RoutePart> parts = const [],
+    Set<int> breaks = const {},
   }) {
     // Nobody would see it grow under the cover. It follows after that.
     if (animated && !_calm) return;
@@ -233,6 +244,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     final all = pairs(points);
     Map<String, Object?> shape(int count) => lineShape(
       all.sublist(0, count),
+      breaks: breaks,
       parts: [
         for (final (way, color) in RoutePart.slice(parts, points, count))
           (pairs(way), _hex(color)),
@@ -560,6 +572,9 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
                     EagerGestureRecognizer.new,
                   ),
                 },
+                onMapClick: map.onTap == null
+                    ? null
+                    : (_, p) => map.onTap!(LatLng(p.latitude, p.longitude)),
                 onMapLongClick: map.onLongPress == null
                     ? null
                     : (_, p) =>

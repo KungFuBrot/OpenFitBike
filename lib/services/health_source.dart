@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:health/health.dart';
 
 import '../models.dart';
@@ -17,6 +18,24 @@ enum HealthAccess {
   granted,
 }
 
+/// Who measured a value and who passed it on, in words for the user.
+class HealthOrigin {
+  const HealthOrigin(this.app, [this.device]);
+  final String app;
+
+  /// Null when the app does not name it.
+  final String? device;
+
+  String get name => device ?? app;
+  String get text =>
+      device == null || device == app ? app : '$device, über $app';
+}
+
+extension HealthOrigins on HealthSource {
+  Future<HealthOrigin> originOf(HealthSample sample) async =>
+      HealthOrigin(await appName(sample.source), sample.device);
+}
+
 /// Reads health data from the phone.
 abstract class HealthSource {
   Future<HealthAccess> access();
@@ -28,6 +47,9 @@ abstract class HealthSource {
   Set<HealthKind> get allowed;
   Future<void> install();
 
+  /// The name of the app behind [HealthSample.source], as the phone shows it.
+  Future<String> appName(String source);
+
   /// Samples of [kinds] between [from] and [to], oldest first. Kinds without
   /// permission are left out. With [newest], at most that many per kind.
   Future<List<HealthSample>> read(
@@ -38,10 +60,13 @@ abstract class HealthSource {
   });
 }
 
-/// Android's Health Connect. Google Health writes the Fitbit Air data into it
-/// after each sync with the band.
+/// Android's Health Connect. The apps of fitness trackers write their data into
+/// it, usually after each sync with the device. Which tracker it is makes no
+/// difference here.
 class HealthConnectSource implements HealthSource {
+  static const _system = MethodChannel('openfitbike/system');
   final _health = Health();
+  final _names = <String, String>{};
   final _granted = <HealthKind>{};
   bool _configured = false;
 
@@ -117,6 +142,17 @@ class HealthConnectSource implements HealthSource {
   Future<void> install() => _health.installHealthConnect();
 
   @override
+  Future<String> appName(String source) async {
+    if (_names[source] case final known?) return known;
+    try {
+      final name = await _system.invokeMethod<String>('appName', source);
+      return _names[source] = name ?? source;
+    } on PlatformException {
+      return source;
+    }
+  }
+
+  @override
   Future<List<HealthSample>> read(
     Set<HealthKind> kinds,
     DateTime from,
@@ -146,6 +182,10 @@ class HealthConnectSource implements HealthSource {
             end: kind.isAmount || kind.isSleep ? p.dateTo.toLocal() : null,
             value: value,
             source: p.sourceName.isEmpty ? p.sourceId : p.sourceName,
+            device: switch (p.deviceModel?.trim()) {
+              '' => null,
+              final model => model,
+            },
           ),
         );
       }

@@ -43,7 +43,7 @@ class PulseService : Service() {
         running = true
         if (awake == null) {
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-            awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OpenFitBike:pulse").apply { acquire() }
+            awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OpenHikeAndBike:pulse").apply { acquire() }
         }
         // Without the Dart code there is nothing to receive, so Android need not start it again.
         return START_NOT_STICKY
@@ -109,7 +109,7 @@ class PulseService : Service() {
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(text)
-                .setContentText("OpenFitBike empfängt den Live-Puls.")
+                .setContentText("OpenHikeAndBike empfängt den Live-Puls.")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

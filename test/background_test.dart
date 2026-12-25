@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfitbike/controllers/background_controller.dart';
@@ -11,6 +13,7 @@ import 'package:openfitbike/controllers/user_settings.dart';
 import 'package:openfitbike/data/memory_store.dart';
 import 'package:openfitbike/logic/geo.dart';
 import 'package:openfitbike/models.dart';
+import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/services/heart_rate_sensor.dart';
 import 'package:openfitbike/services/phone_system.dart';
 import 'package:openfitbike/services/routing.dart';
@@ -28,6 +31,21 @@ class FakePhone extends NoSystem {
   Future<void> showPulse(String? text) async => calls.add('pulse $text');
   @override
   Future<bool> batteryUnrestricted() async => unrestricted;
+}
+
+/// Answers only after [gate] has opened.
+class _SlowHealth extends FakeHealth {
+  final gate = Completer<void>();
+  @override
+  Future<List<HealthSample>> read(
+    Set<HealthKind> kinds,
+    DateTime from,
+    DateTime to, {
+    int? newest,
+  }) async {
+    await gate.future;
+    return super.read(kinds, from, to, newest: newest);
+  }
 }
 
 void main() {
@@ -172,16 +190,15 @@ void main() {
       expect(found.containsKey(HealthKind.skinTemperature), isFalse);
       expect(found[HealthKind.oxygen]!.sharedByGoogle, isFalse);
       expect(found[HealthKind.sleep]!.sharedByGoogle, isTrue);
-      expect(googleShares(found.values.toList()), isFalse);
+      expect(trackerShares(found.values.toList()), isFalse);
       health.samples.add(sample(HealthKind.restingHeartRate, 57));
-      expect(googleShares(await checkHealth(health)), isTrue);
+      expect(trackerShares(await checkHealth(health)), isTrue);
     });
 
     test('sleep that arrives late is found by refreshing', () async {
       final health = FakeHealth();
       final sleep = SleepController(health);
       await sleep.load();
-      expect(sleep.loaded, isTrue);
       expect(sleep.last, isNull);
       final end = DateTime.now().subtract(const Duration(hours: 2));
       health.samples = [
@@ -195,6 +212,79 @@ void main() {
       ];
       await sleep.load(force: true);
       expect(sleep.last!.inBed, const Duration(hours: 7));
+      sleep.forget();
+      expect(sleep.last, isNull);
+    });
+
+    test('a read that is still running brings nothing back', () async {
+      final health = _SlowHealth()
+        ..samples = [
+          sample(HealthKind.restingHeartRate, 57),
+          sample(HealthKind.heartRate, 70),
+        ];
+      final live = LiveController(health, FakeSensor());
+      final sleep = SleepController(health);
+      final reading = live.refresh();
+      final sleeping = sleep.load();
+      await pumpEventQueue();
+      health.state = HealthAccess.notGranted;
+      await live.refresh();
+      sleep.forget();
+      health.gate.complete();
+      await Future.wait([reading, sleeping]);
+      expect(live.hasValues, isFalse);
+      expect(live.heartRate, isNull);
+      expect(sleep.last, isNull);
+      live.dispose();
+    });
+
+    test('a heart rate from hours ago counts as a value', () async {
+      final health = FakeHealth()..samples = [sample(HealthKind.heartRate, 70)];
+      final live = LiveController(health, FakeSensor());
+      await live.refresh();
+      expect(live.hasValues, isTrue);
+      expect(live.heartRate!.value, 70);
+      expect(live.tracker!.text, 'Google Health');
+      live.dispose();
+    });
+
+    test('names the tracker that measured last, not the phone', () async {
+      HealthSample from(String app, String? device, HealthKind kind, int ago) {
+        final time = DateTime.now().subtract(Duration(hours: ago));
+        return HealthSample(
+          kind: kind,
+          time: time,
+          end: kind.isAmount ? time : null,
+          value: 50,
+          source: app,
+          device: device,
+        );
+      }
+
+      final health = FakeHealth()
+        ..names = {'com.a': 'Tracker-App', 'com.b': 'Schritte'}
+        ..samples = [from('com.b', 'Handy', HealthKind.steps, 0)];
+      final live = LiveController(health, FakeSensor());
+      await live.refresh();
+      expect(live.tracker!.text, 'Handy, über Schritte');
+      health.samples = [
+        from('com.a', 'Alte Uhr', HealthKind.hrv, 30),
+        from('com.a', 'Neue Uhr', HealthKind.restingHeartRate, 4),
+        from('com.b', 'Handy', HealthKind.steps, 0),
+      ];
+      await live.refresh();
+      expect(live.tracker!.text, 'Neue Uhr, über Tracker-App');
+      health.samples = [from('com.a', null, HealthKind.hrv, 30)];
+      await live.refresh();
+      expect(live.tracker!.text, 'Tracker-App');
+
+      // Without access nothing stays on the screen.
+      health.state = HealthAccess.notGranted;
+      await live.refresh();
+      expect(live.connected, isFalse);
+      expect(live.tracker, isNull);
+      expect(live.hasValues, isFalse);
+      live.dispose();
     });
   });
 

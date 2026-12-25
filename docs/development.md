@@ -15,11 +15,21 @@
 
 ## Decisions
 
-**Two sources for the heart rate.** Google Health writes to Health Connect only after it has synced the band, and Google documents no schedule for that. So Health Connect cannot be the live source. The Fitbit Air can share its heart rate over the standard Bluetooth heart rate profile ([Google's guide](https://support.google.com/googlehealth/answer/14236705)), and the app uses that. In a tour the Bluetooth values win, and Health Connect fills the gaps.
+**The old name inside.** The app was called OpenFitBike until version 1.8. Android tells apps apart by their id, so `io.github.kungfubrot.openfitbike` stays: with another one the update would be a second app without the tours. The names of the package, the database, the signing key and the format mark in exported files stay for the same reason, so old files and old versions still work.
+
+**Doing a tour again.** `GivenTour.repeat` makes a ready-made tour of the recorded track. The planning page then treats it like any other: it looks up turns, and it can be saved there. A pause that led more than 50 m elsewhere leaves a gap.
+
+**Any tracker.** The app reads Health Connect and the standard Bluetooth heart rate profile, so it does not know or care which tracker it is. It shows the model that Health Connect names for the newest value of the body, together with the app that wrote it (`HealthOrigin`). Steps can come from the phone, so they only count when there is nothing else. Without access to Health Connect, the live page shows none of its values and only offers the connection.
+
+**Two sources for the heart rate.** The app of a tracker writes to Health Connect only after a sync, and Google documents no schedule for that. So Health Connect cannot be the live source. A Fitbit can share its heart rate over the standard Bluetooth heart rate profile ([Google's guide](https://support.google.com/googlehealth/answer/14236705)), and the app uses that. In a tour the Bluetooth values win, and Health Connect fills the gaps.
 
 **Late data.** The app reads Health Connect for the time of a tour when it ends, at every app start for tours of the last two days, and on request. A later read never removes data that is already saved.
 
 **Read only.** The app writes nothing into Health Connect.
+
+**One screen for the way.** `FocusScreen` serves recording, navigation, or both at once, and opens by itself. Everything else rests below it. Going back leaves it running, and `RunningBar` leads there again from every page. The height profile comes from the route when its heights are known: BRouter sends them, GPX files often have them, and the user is marked by the metres travelled along the route. Otherwise it grows from GPS while riding. Routes saved before version 1.9 have no heights. Ending the recording also ends the navigation.
+
+**Pauses.** A tour stores its pauses (`Pause`), and no number counts them: time, distance, climbs, heart rate, calories and power are calculated stretch by stretch (`Pauses.split`). The charts close up the gap, and the map leaves it open. The start of a pause is saved at once, so a crash does not turn it into riding. A tour ended in a pause ends where the pause began. During a pause GPS goes on, so that the map stays right and the app can tell when somebody rides on and has forgotten the pause. In GPX a pause is the gap between two track segments. Other apps also use that for lost GPS, so the import takes it as a pause only in the app's own files.
 
 **Running without the screen.** GPS runs in geolocator's foreground service, the live heart rate in the app's own (`PulseService`). Both show a notification, which Android demands. The Flutter engine belongs to the app and not to its screen (`AppEngine`): during a tour, navigation or live heart rate it goes on when the app is swiped away. Otherwise it ends with the screen. Some makers of phones stop apps anyway, so the app offers to ask Android for an exception from battery saving. Data is saved every five seconds, and the next start saves a tour that was cut off.
 
@@ -62,7 +72,7 @@ Across Berlin the share falls because painted lanes give way to paths of their o
 
 **Java 21.** maplibre_gl asks for it but uses nothing newer than Java 17. `android/build.gradle.kts` compiles it for 17. Try to remove that part after an update of the package.
 
-**Sleep.** The band recognises sleep and its stages, and Google Health passes them on. The app's index from 0 to 100 has up to 50 points for the duration (none for 4 h, full for 7.5 h), 25 for deep and REM sleep (15 to 40 % of the sleep) and 25 for calm (70 to 92 % of the time in bed asleep). These limits are a rule of thumb. The page shows the points of each part.
+**Sleep.** The tracker recognises sleep and its stages, and its app passes them on. The app's index from 0 to 100 has up to 50 points for the duration (none for 4 h, full for 7.5 h), 25 for deep and REM sleep (15 to 40 % of the sleep) and 25 for calm (70 to 92 % of the time in bed asleep). These limits are a rule of thumb. The page shows the points of each part.
 
 **Live HRV.** Some sensors send the times between heartbeats along with the heart rate. Then the app calculates the RMSSD of the last five minutes. Whether the Fitbit Air does is not tested yet.
 
@@ -78,7 +88,7 @@ Across Berlin the share falls because painted lanes give way to paths of their o
 
 **Leaving a ready-made tour.** The navigation guides to the nearest place ahead and then along the old line (`_backToTour`). Before the tour it leads to its beginning. Near a loop, its last metres do not count until the user has been on it.
 
-**Public services.** Map tiles, search, tours and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
+**Public services.** Map tiles, search, addresses of points on the map, tours and routing come from free, donation-funded servers. All addresses are in `lib/config.dart`. Fine for personal use. An app store release would need its own servers or a provider.
 
 ## Speed
 
@@ -121,4 +131,4 @@ Published versions are signed with a key outside the repository: `keys/openfitbi
 
 1. Raise `version` in `pubspec.yaml` (also the number after `+`) and `appVersion` in `lib/config.dart`.
 2. `flutter analyze`, `flutter test`, `flutter build apk --release --target-platform android-arm64`
-3. `gh release create v1.2.3 OpenFitBike-1.2.3.apk`
+3. `gh release create v1.2.3 OpenHikeAndBike-1.2.3.apk`

@@ -67,7 +67,7 @@ class GpsLocationSource implements LocationSource {
                 useMSLAltitude: true,
                 foregroundNotificationConfig:
                     const ForegroundNotificationConfig(
-                      notificationTitle: 'OpenFitBike läuft',
+                      notificationTitle: 'OpenHikeAndBike läuft',
                       notificationText:
                           'Die App nutzt GPS für Aufzeichnung oder Navigation.',
                       notificationChannelName: 'Aufzeichnung und Navigation',

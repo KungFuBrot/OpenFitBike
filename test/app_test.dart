@@ -12,7 +12,10 @@ import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/ui/analysis_screen.dart';
 import 'package:openfitbike/ui/classic_map.dart';
+import 'package:openfitbike/ui/focus_screen.dart';
+import 'package:openfitbike/ui/running_bar.dart';
 import 'package:openfitbike/ui/settings_screen.dart';
+import 'package:openfitbike/ui/tour_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
@@ -54,7 +57,7 @@ void main() {
     );
     // There is no map engine in tests.
     services.settings.map = MapKind.classic;
-    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pumpWidget(OpenHikeAndBikeApp(services: services));
     await tester.pump();
     expect(find.text('Zugriff erlauben'), findsOneWidget);
 
@@ -91,8 +94,51 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(services.recorder.active, isTrue);
-    await tester.tap(find.text('Stopp'));
-    await tester.pumpAndSettle();
+    // The focus screen opens by itself.
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(FocusScreen), findsOneWidget);
+    expect(find.text('Suche GPS …'), findsOneWidget);
+    final start = services.recorder.tour!.start;
+    Future<void> walk(int second) async {
+      location.controller.add(
+        north(
+          0,
+          second * 5.0,
+          elevation: 40 + second / 2,
+          speed: 5,
+        ).copyAt(start.add(Duration(seconds: second))),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (var s = 0; s <= 20; s++) {
+      await walk(s);
+    }
+    expect(find.text('Suche GPS …'), findsNothing);
+    expect(find.text('100 m'), findsWidgets);
+    expect(find.textContaining(RegExp(r'^Höhe \d+ m$')), findsOneWidget);
+    expect(find.text('123'), findsWidgets);
+
+    await tester.tap(find.text('Pause'));
+    await tester.pump();
+    expect(find.textContaining('Pause seit'), findsOneWidget);
+    expect(services.recorder.paused, isTrue);
+    // Back on the tabs, a bar leads to the tour.
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(FocusScreen), findsNothing);
+    await tester.tap(find.byType(RunningBar));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Weiter'));
+    await tester.pump();
+    expect(services.recorder.paused, isFalse);
+
+    await tester.tap(find.text('Beenden'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Speichern'));
     // Cancelling a stream completes outside the test's fake clock.
     for (var i = 0; i < 5; i++) {
@@ -100,8 +146,13 @@ void main() {
       await tester.runAsync(pumpEventQueue);
     }
     await tester.pumpAndSettle();
-    expect(find.text('Gesundheitsdaten nachladen'), findsOneWidget);
+    expect(find.byType(TourScreen), findsOneWidget);
+    expect(find.byType(FocusScreen), findsNothing);
+    expect(find.widgetWithText(AppBar, 'Auswertung'), findsOneWidget);
+    expect(find.text('Pausen'), findsOneWidget);
     expect(services.library.tours.length, 1);
+    // Without Health Connect there is nothing to load.
+    expect(find.text('Gesundheitsdaten nachladen'), findsNothing);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -170,7 +221,7 @@ void main() {
     );
     // There is no map engine in tests.
     services.settings.map = MapKind.classic;
-    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pumpWidget(OpenHikeAndBikeApp(services: services));
     await tester.pump();
     await tester.tap(find.text('Auswertung'));
     await tester.pumpAndSettle();
@@ -262,7 +313,7 @@ void main() {
     );
     // There is no map engine in tests.
     services.settings.map = MapKind.classic;
-    await tester.pumpWidget(OpenFitBikeApp(services: services));
+    await tester.pumpWidget(OpenHikeAndBikeApp(services: services));
     await tester.pumpAndSettle();
     Brightness brightness() =>
         Theme.of(tester.element(find.byType(Scaffold).last)).brightness;

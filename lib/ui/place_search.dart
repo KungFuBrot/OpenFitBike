@@ -10,8 +10,12 @@ import '../services/routing.dart';
 /// Result of the search. A null [place] stands for the extra entry
 /// ([PlaceSearch.extraLabel]).
 class PickedPlace {
-  const PickedPlace(this.place);
+  const PickedPlace(this.place) : onMap = false;
+
+  /// The user wants to point at it on the map instead.
+  const PickedPlace.onMap() : place = null, onMap = true;
   final Place? place;
+  final bool onMap;
 }
 
 class PlaceSearch extends StatefulWidget {
@@ -92,6 +96,11 @@ class _PlaceSearchState extends State<PlaceSearch> {
     ),
     body: ListView(
       children: [
+        ListTile(
+          leading: const Icon(Icons.touch_app_outlined),
+          title: const Text('Auf der Karte wählen'),
+          onTap: () => Navigator.pop(context, const PickedPlace.onMap()),
+        ),
         if (widget.extraLabel case final label?)
           ListTile(
             leading: Icon(widget.extraIcon),

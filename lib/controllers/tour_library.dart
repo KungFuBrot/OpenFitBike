@@ -49,7 +49,7 @@ class TourLibrary extends ChangeNotifier {
       }
       final end = times.reduce((a, b) => a.isAfter(b) ? a : b);
       await _store.saveTour(
-        await summarizeAside(tour.copyWith(end: end), data.track, data.health),
+        await summarizeAside(tour.finishedAt(end), data.track, data.health),
       );
       kept++;
     }
@@ -59,15 +59,18 @@ class TourLibrary extends ChangeNotifier {
   Future<TourData?> load(String id) => _store.load(id);
 
   /// Reads the health data for the time of a tour again and saves it. The
-  /// Fitbit data often arrives in Health Connect only after the tour.
+  /// data of a tracker often arrives in Health Connect only after the tour.
   /// Returns null when Health Connect cannot be read.
   Future<TourData?> refreshHealth(String id) async {
-    final data = await _store.load(id);
-    final end = data?.tour.end;
-    if (data == null || end == null) return null;
+    final known = (await _store.load(id))?.tour;
+    final end = known?.end;
+    if (known == null || end == null) return null;
     try {
       if (await _health.access() != HealthAccess.granted) return null;
-      final fresh = await _health.read(_tourKinds, data.tour.start, end);
+      final fresh = await _health.read(_tourKinds, known.start, end);
+      // Reading takes a while. The user may have changed the tour since then.
+      final data = await _store.load(id);
+      if (data == null) return null;
       final health = refreshSamples(data.health, fresh);
       final tour = await summarizeAside(data.tour, data.track, health);
       await _store.replaceHealth(id, health);
@@ -135,6 +138,16 @@ class TourLibrary extends ChangeNotifier {
 
   Future<void> rename(Tour tour, String name) async {
     await _store.saveTour(tour.copyWith(name: name));
+    await reload();
+  }
+
+  Future<void> setNote(Tour tour, String note) async {
+    await _store.saveTour(tour.copyWith(note: note));
+    await reload();
+  }
+
+  Future<void> setFavorite(Tour tour, bool favorite) async {
+    await _store.saveTour(tour.copyWith(favorite: favorite));
     await reload();
   }
 

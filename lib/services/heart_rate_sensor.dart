@@ -73,8 +73,8 @@ List<int> parseBeats(Uint8List data) {
   ];
 }
 
-/// Any band or strap with the standard Bluetooth heart rate profile. The
-/// Fitbit Air is one while "Share heart rate" is on in Google Health.
+/// Any watch, band or strap with the standard Bluetooth heart rate profile. A
+/// Fitbit is one while "Share heart rate" is on in Google Health.
 class BluetoothHeartRateSensor implements HeartRateSensor {
   static const _service = '0000180d-0000-1000-8000-00805f9b34fb';
   static const _measurement = '00002a37-0000-1000-8000-00805f9b34fb';

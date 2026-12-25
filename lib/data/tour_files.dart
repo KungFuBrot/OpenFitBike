@@ -11,7 +11,7 @@ import '../models.dart';
 import 'tour_store.dart';
 
 enum ExportFormat {
-  json('OpenFitBike (alles)', 'json', 'application/json'),
+  json('OpenHikeAndBike (alles)', 'json', 'application/json'),
   gpx('GPX (Track und Puls)', 'gpx', 'application/gpx+xml');
 
   const ExportFormat(this.label, this.extension, this.mimeType);
@@ -25,7 +25,10 @@ enum ExportFormat {
 /// JSON is the app's own format and keeps everything. GPX is for other apps
 /// and carries the track with elevation and heart rate.
 abstract final class TourFiles {
+  // The first name of the app. It stays, so that old files and old versions
+  // still work together.
   static const _format = 'openfitbike';
+  static const _creator = 'OpenHikeAndBike';
   static const _version = 1;
   static const _gpx = 'http://www.topografix.com/GPX/1/1';
   static const _tpx = 'http://www.garmin.com/xmlschemas/TrackPointExtension/v1';
@@ -44,10 +47,10 @@ abstract final class TourFiles {
   static String fileName(List<TourData> tours, ExportFormat format) {
     String two(int n) => n.toString().padLeft(2, '0');
     if (tours.length != 1) {
-      return 'openfitbike-touren.${format.extension}';
+      return 'openhikeandbike-touren.${format.extension}';
     }
     final t = tours.single.tour.start;
-    return 'openfitbike-${t.year}-${two(t.month)}-${two(t.day)}'
+    return 'openhikeandbike-${t.year}-${two(t.month)}-${two(t.day)}'
         '-${two(t.hour)}${two(t.minute)}.${format.extension}';
   }
 
@@ -70,6 +73,13 @@ abstract final class TourFiles {
           'bike': data.tour.bike?.name,
           'start': data.tour.start.toUtc().toIso8601String(),
           'end': data.tour.end?.toUtc().toIso8601String(),
+          'note': data.tour.note,
+          'favorite': data.tour.favorite,
+          'pauses': [
+            for (final p in data.tour.pauses)
+              if (p.to case final to?)
+                [p.from.millisecondsSinceEpoch, to.millisecondsSinceEpoch],
+          ],
           'trackColumns': [
             'timeMs',
             'lat',
@@ -128,7 +138,7 @@ abstract final class TourFiles {
       'gpx',
       attributes: {
         'version': '1.1',
-        'creator': 'OpenFitBike',
+        'creator': _creator,
         'xmlns': _gpx,
         'xmlns:gpxtpx': _tpx,
       },
@@ -140,46 +150,57 @@ abstract final class TourFiles {
             'trk',
             nest: () {
               xml.element('name', nest: data.tour.name);
+              if (data.tour.note.isNotEmpty) {
+                xml.element('desc', nest: data.tour.note);
+              }
               xml.element('type', nest: data.tour.sport.name);
-              xml.element(
-                'trkseg',
-                nest: () {
-                  for (final p in data.track) {
-                    while (next + 1 < heart.length &&
-                        _gap(heart[next + 1], p) <= _gap(heart[next], p)) {
-                      next++;
-                    }
-                    final hr = heart.isNotEmpty && _gap(heart[next], p) <= 15000
-                        ? heart[next].value.round()
-                        : null;
-                    xml.element(
-                      'trkpt',
-                      attributes: {
-                        'lat': p.lat.toStringAsFixed(7),
-                        'lon': p.lon.toStringAsFixed(7),
-                      },
-                      nest: () {
-                        if (p.elevation case final e?) {
-                          xml.element('ele', nest: e.toStringAsFixed(1));
-                        }
-                        xml.element(
-                          'time',
-                          nest: p.time.toUtc().toIso8601String(),
-                        );
-                        if (hr != null) {
+              // The gap between two segments is a pause.
+              for (final stretch in data.tour.pauses.split(
+                data.track,
+                (p) => p.time,
+              )) {
+                xml.element(
+                  'trkseg',
+                  nest: () {
+                    for (final p in stretch) {
+                      while (next + 1 < heart.length &&
+                          _gap(heart[next + 1], p) <= _gap(heart[next], p)) {
+                        next++;
+                      }
+                      final hr =
+                          heart.isNotEmpty && _gap(heart[next], p) <= 15000
+                          ? heart[next].value.round()
+                          : null;
+                      xml.element(
+                        'trkpt',
+                        attributes: {
+                          'lat': p.lat.toStringAsFixed(7),
+                          'lon': p.lon.toStringAsFixed(7),
+                        },
+                        nest: () {
+                          if (p.elevation case final e?) {
+                            xml.element('ele', nest: e.toStringAsFixed(1));
+                          }
                           xml.element(
-                            'extensions',
-                            nest: () => xml.element(
-                              'gpxtpx:TrackPointExtension',
-                              nest: () => xml.element('gpxtpx:hr', nest: '$hr'),
-                            ),
+                            'time',
+                            nest: p.time.toUtc().toIso8601String(),
                           );
-                        }
-                      },
-                    );
-                  }
-                },
-              );
+                          if (hr != null) {
+                            xml.element(
+                              'extensions',
+                              nest: () => xml.element(
+                                'gpxtpx:TrackPointExtension',
+                                nest: () =>
+                                    xml.element('gpxtpx:hr', nest: '$hr'),
+                              ),
+                            );
+                          }
+                        },
+                      );
+                    }
+                  },
+                );
+              }
             },
           );
         }
@@ -200,7 +221,7 @@ abstract final class TourFiles {
         : text.startsWith('{')
         ? _fromJson(text)
         : throw const FormatException(
-            'Unbekanntes Format. Möglich sind GPX und OpenFitBike-JSON.',
+            'Unbekanntes Format. Möglich sind GPX und OpenHikeAndBike-JSON.',
           );
     if (tours.isEmpty) {
       throw const FormatException('Die Datei enthält keine Tour.');
@@ -220,7 +241,7 @@ abstract final class TourFiles {
     try {
       final json = jsonDecode(text) as Map<String, dynamic>;
       if (json['format'] != _format) {
-        throw const FormatException('Das ist keine OpenFitBike-Datei.');
+        throw const FormatException('Das ist keine OpenHikeAndBike-Datei.');
       }
       if ((json['version'] as int) > _version) {
         throw const FormatException(
@@ -264,6 +285,13 @@ abstract final class TourFiles {
           bike: BikeKind.values.asNameMap()[t['bike']],
           start: start,
           end: end,
+          // Files of version 1.8 or older have none of these.
+          note: t['note'] as String? ?? '',
+          favorite: t['favorite'] as bool? ?? false,
+          pauses: [
+            for (final p in t['pauses'] as List? ?? const [])
+              Pause(ms(p[0]), ms(p[1])),
+          ],
         );
         result.add(TourData(summarize(tour, track, health), track, health));
       }
@@ -373,11 +401,15 @@ abstract final class TourFiles {
   static List<TourData> _fromGpx(String text, String fileName) {
     final (all, child) = (_all, _child);
     final doc = _gpxDocument(text);
+    // In other files a new segment can also mean that GPS was lost.
+    final own = doc.rootElement.getAttribute('creator') == _creator;
     final result = <TourData>[];
     var untimed = false;
     for (final trk in all(doc, 'trk')) {
       final track = <TrackPoint>[];
       final health = <HealthSample>[];
+      final pauses = <Pause>[];
+      XmlNode? segment;
       for (final p in all(trk, 'trkpt')) {
         final time = DateTime.tryParse(child(p, 'time') ?? '')?.toLocal();
         final lat = double.tryParse(p.getAttribute('lat') ?? '');
@@ -386,6 +418,11 @@ abstract final class TourFiles {
           untimed = true;
           continue;
         }
+        if (own && segment != null && segment != p.parent) {
+          const moment = Duration(milliseconds: 1);
+          pauses.add(Pause(track.last.time.add(moment), time));
+        }
+        segment = p.parent;
         track.add(
           TrackPoint(
             time: time,
@@ -417,11 +454,13 @@ abstract final class TourFiles {
             : fileName.isNotEmpty
             ? _nameFrom(fileName)
             : 'Importierte Tour',
+        note: child(trk, 'desc') ?? '',
         sport: type.contains('hik') || type.contains('walk')
             ? Sport.hiking
             : Sport.cycling,
         start: track.first.time,
         end: track.last.time,
+        pauses: pauses,
       );
       result.add(TourData(summarize(tour, track, health), track, health));
     }

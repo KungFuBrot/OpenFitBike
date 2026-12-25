@@ -67,6 +67,30 @@ class RoutingService {
     return parsePlaces(body);
   }
 
+  /// The address at [position], or just "a point" when nobody knows it.
+  Future<Place> placeAt(LatLng position) async {
+    try {
+      final found = parsePlaces(
+        await _get(
+          photonReverseUrl.replace(
+            queryParameters: {
+              'lang': 'de',
+              'lat': position.latitude.toStringAsFixed(5),
+              'lon': position.longitude.toStringAsFixed(5),
+            },
+          ),
+          retry: false,
+        ).timeout(const Duration(seconds: 3)),
+      );
+      if (found.firstOrNull case final place?) {
+        return Place(place.name, position, detail: place.detail);
+      }
+    } catch (_) {
+      // The point works without a name too.
+    }
+    return Place('Punkt auf der Karte', position);
+  }
+
   /// Calculates a route that passes [vias] in their order.
   ///
   /// By bike: without [preferPaths] it takes the faster way. With it, BRouter
@@ -164,7 +188,7 @@ class RoutingService {
     }
     return (
       route: joinRoutes(
-        parts,
+        levelHeights(parts),
         id: id,
         name: tour.name,
         destination: Place(tour.name, tour.points.last),
@@ -463,9 +487,14 @@ PlannedRoute parseRoute(
     throw const RoutingException('Der Routendienst hat keine Route geliefert.');
   }
   final p = feature['properties'] as Map<String, dynamic>;
+  final coordinates = feature['geometry']['coordinates'] as List;
   final points = [
-    for (final c in feature['geometry']['coordinates'] as List)
+    for (final c in coordinates)
       LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+  ];
+  final heights = [
+    for (final c in coordinates)
+      (c as List).length < 3 ? null : (c[2] as num).toDouble(),
   ];
   if (points.length < 2) {
     throw const RoutingException('Start und Ziel liegen zu nah beieinander.');
@@ -481,6 +510,7 @@ PlannedRoute parseRoute(
     start: start,
     destination: destination,
     points: points,
+    heights: heights.nonNulls.isEmpty ? const [] : heights,
     turns: [
       for (final hint in p['voicehints'] as List? ?? const [])
         if (_turnKinds[hint[1]] case final kind?)

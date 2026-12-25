@@ -92,6 +92,7 @@ class RideMap extends StatelessWidget {
     this.routeParts = const [],
     this.track = const [],
     this.trackEnd = const [],
+    this.trackBreaks = const {},
     this.start,
     this.destination,
     this.vias = const [],
@@ -99,6 +100,7 @@ class RideMap extends StatelessWidget {
     this.heading,
     this.fit = const [],
     this.guide,
+    this.onTap,
     this.onLongPress,
     this.onReady,
     this.onMoved,
@@ -124,6 +126,9 @@ class RideMap extends StatelessWidget {
   /// The newest part of the way during a tour. Apart from [track], so that
   /// only this short part is drawn anew every second.
   final List<LatLng> trackEnd;
+
+  /// Points of [track] after which there was a pause. No line leads over it.
+  final Set<int> trackBreaks;
   final LatLng? start;
   final LatLng? destination;
 
@@ -138,6 +143,7 @@ class RideMap extends StatelessWidget {
   /// Opens the map the way [RideMapController.follow] shows it, for
   /// navigation. An overview first would only make the camera jump.
   final ({LatLng position, double bearing})? guide;
+  final void Function(LatLng)? onTap;
   final void Function(LatLng)? onLongPress;
   final VoidCallback? onReady;
 

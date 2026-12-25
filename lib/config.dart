@@ -6,7 +6,7 @@ const appVersion = '1.8.0';
 
 /// Identifies the app to the map and routing services, as their usage
 /// policies ask for.
-const userAgent = 'OpenFitBike/$appVersion';
+const userAgent = 'OpenHikeAndBike/$appVersion';
 
 const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const lightStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
@@ -19,6 +19,7 @@ const mapAttribution = '© OpenStreetMap-Mitwirkende';
 final brouterUrl = Uri.parse('https://brouter.de/brouter');
 final brouterProfileUrl = Uri.parse('https://brouter.de/brouter/profile');
 final photonUrl = Uri.parse('https://photon.komoot.io/api/');
+final photonReverseUrl = Uri.parse('https://photon.komoot.io/reverse');
 
 /// The second one is asked when the first is busy.
 final overpassUrls = [

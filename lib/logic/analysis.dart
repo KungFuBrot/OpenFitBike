@@ -14,6 +14,9 @@ enum HeartZone {
   const HeartZone(this.label);
   final String label;
 
+  /// For the middle of a sentence or next to a heart rate.
+  String get title => this == below ? 'Unter Zone 1' : 'Zone $label';
+
   static HeartZone of(num bpm, int maxHeartRate) =>
       values[((bpm * 10 / maxHeartRate).floor() - 4).clamp(0, 5)];
 

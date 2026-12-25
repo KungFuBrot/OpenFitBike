@@ -86,12 +86,22 @@ class SettingsScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => showSensorSheet(context),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.fact_check_outlined),
-                    title: const Text('Werte und Zugriff'),
-                    subtitle: const Text('Was ankommt und wer es lesen darf'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => openHealthCheck(context),
+                  ListenableBuilder(
+                    listenable: Services.of(context).live,
+                    builder: (context, _) {
+                      final live = Services.of(context).live;
+                      return ListTile(
+                        leading: const Icon(Icons.watch_outlined),
+                        title: const Text('Health Connect'),
+                        subtitle: Text(
+                          !live.connected
+                              ? 'Nicht verbunden'
+                              : live.tracker?.text ?? 'Verbunden',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => openHealthCheck(context),
+                      );
+                    },
                   ),
                 ],
               ),

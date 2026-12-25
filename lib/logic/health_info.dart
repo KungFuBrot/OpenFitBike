@@ -62,7 +62,7 @@ class HealthInfo {
           'Wach sind 95 bis 100 % üblich. Im Schlaf ist es etwas weniger, '
           'meist über 90 %.',
       influences:
-          'Große Höhe senkt ihn. Ein lockeres Armband oder kalte Haut machen '
+          'Große Höhe senkt ihn. Ein lockerer Tracker oder kalte Haut machen '
           'die Messung ungenau.',
       source: 'Google Health, Healthline',
     ),
@@ -79,8 +79,8 @@ class HealthInfo {
           'Wie weit deine Hauttemperatur im Schlaf von deinem eigenen Mittel '
           'abweicht. Es ist keine Körpertemperatur.',
       usual:
-          'Nahe 0 ist üblich, kleine Schwankungen sind normal. Das Armband '
-          'braucht drei Nächte, bis es dein Mittel kennt.',
+          'Nahe 0 ist üblich, kleine Schwankungen sind normal. Der Tracker '
+          'braucht erst einige Nächte, bis er dein Mittel kennt.',
       influences: 'Raumtemperatur, Bettdecke, Zyklus und beginnendes Fieber.',
       source: 'Google Health',
     ),
@@ -102,7 +102,7 @@ class HealthInfo {
     HealthKind.activeEnergy => const HealthInfo(
       meaning: 'Kalorien, die du durch Bewegung zusätzlich verbrauchst.',
       usual:
-          'Einen Richtwert gibt es nicht. Armbänder schätzen den Verbrauch nur '
+          'Einen Richtwert gibt es nicht. Tracker schätzen den Verbrauch nur '
           'grob, gut ist der Vergleich mit deinen anderen Tagen.',
       source: 'Eigene Einschätzung',
     ),
@@ -112,14 +112,14 @@ class HealthInfo {
           'Bewegung dazu.',
       usual:
           'Einen Richtwert gibt es nicht. Der Verbrauch hängt von Größe, '
-          'Gewicht, Alter und Bewegung ab, und Armbänder schätzen ihn nur grob.',
+          'Gewicht, Alter und Bewegung ab, und Tracker schätzen ihn nur grob.',
       source: 'Eigene Einschätzung',
     ),
     HealthKind.vo2Max => const HealthInfo(
       meaning:
           'Wie viel Sauerstoff dein Körper bei voller Anstrengung aufnimmt, in '
           'Millilitern pro Minute und Kilogramm. Es ist das übliche Maß für '
-          'Ausdauer. Das Armband schätzt es nur.',
+          'Ausdauer. Tracker schätzen es nur.',
       usual:
           'Höher ist besser, und mit dem Alter sinkt der Wert. Auf dem Fahrrad '
           'gemessen liegt die Mitte bei Männern bei 42 (20 bis 29 Jahre) und '

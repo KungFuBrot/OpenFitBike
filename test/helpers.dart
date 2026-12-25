@@ -105,6 +105,9 @@ class FakeHealth implements HealthSource {
   @override
   Future<void> install() async {}
   @override
+  Future<String> appName(String source) async => names[source] ?? source;
+  Map<String, String> names = {};
+  @override
   Future<List<HealthSample>> read(
     Set<HealthKind> kinds,
     DateTime from,
@@ -120,6 +123,17 @@ class FakeHealth implements HealthSource {
           s,
     ];
   }
+}
+
+extension CopyPoint on TrackPoint {
+  TrackPoint copyAt(DateTime time) => TrackPoint(
+    time: time,
+    lat: lat,
+    lon: lon,
+    elevation: elevation,
+    accuracy: accuracy,
+    speed: speed,
+  );
 }
 
 extension CopySample on HealthSample {

@@ -48,6 +48,9 @@ class LiveController extends ChangeNotifier {
   /// Newest measurements and today's amounts.
   Map<HealthKind, HealthSample> values = const {};
 
+  /// The fitness tracker behind the values, null while there are none.
+  HealthOrigin? tracker;
+
   /// Time of the last successful read from Health Connect.
   DateTime? lastRead;
   bool readFailed = false;
@@ -91,7 +94,7 @@ class LiveController extends ChangeNotifier {
   Future<List<HealthSample>> heartRates(Duration time) async {
     final now = DateTime.now();
     var stored = _storedHistory;
-    if (time > _history && access == HealthAccess.granted) {
+    if (time > _history && connected) {
       try {
         stored = await _health.read(
           {HealthKind.heartRate},
@@ -116,13 +119,19 @@ class LiveController extends ChangeNotifier {
     )).value;
   }
 
+  /// Whether the app may read Health Connect.
+  bool get connected => access == HealthAccess.granted;
+
+  /// Whether Health Connect has any values, apart from sleep.
+  bool get hasValues => values.isNotEmpty || _storedHistory.isNotEmpty;
+
   /// Whether Health Connect could give more than it may so far.
   bool get moreToAllow => _health.allowed.length < _health.known.length;
 
   /// The newest heart rate of all sources.
   HealthSample? get heartRate {
     final sensor = _sensorHistory.lastOrNull;
-    final stored = _storedHistory.lastOrNull;
+    final stored = _storedHistory.lastOrNull ?? values[HealthKind.heartRate];
     if (sensor == null) return stored;
     if (stored == null) return sensor;
     return stored.time.isAfter(sensor.time) ? stored : sensor;
@@ -148,8 +157,19 @@ class LiveController extends ChangeNotifier {
     } catch (_) {
       access = HealthAccess.unavailable;
     }
+    if (!connected) _forget();
     notifyListeners();
     await _read();
+  }
+
+  /// Without access nothing may be left on the screen.
+  void _forget() {
+    values = const {};
+    _storedHistory = const [];
+    _chartTime = null;
+    tracker = null;
+    lastRead = null;
+    readFailed = false;
   }
 
   Future<void> requestAccess() async {
@@ -167,24 +187,31 @@ class LiveController extends ChangeNotifier {
 
   Future<void> _read() async {
     final now = DateTime.now();
-    if (access != HealthAccess.granted || _reading) return;
+    if (!connected || _reading) return;
     if (_pausedUntil?.isAfter(now) ?? false) return;
     _reading = true;
     try {
-      _storedHistory = await _health.read(
+      final history = await _health.read(
         {HealthKind.heartRate},
         now.subtract(_history),
         now,
       );
+      // The access can go away during a read. Then nothing may come back.
+      if (!connected) return;
+      _storedHistory = history;
       final valuesRead = _valuesRead;
       if (valuesRead == null || now.difference(valuesRead) >= _valuesEvery) {
-        await _readValues(now);
+        final values = await _readValues(now);
+        final tracker = await _findTracker(values);
+        if (!connected) return;
+        this.values = values;
+        this.tracker = tracker;
         _valuesRead = now;
       }
       lastRead = now;
       readFailed = false;
     } catch (_) {
-      readFailed = true;
+      readFailed = connected;
       _pausedUntil = now.add(_pauseAfterError);
     } finally {
       _reading = false;
@@ -194,7 +221,7 @@ class LiveController extends ChangeNotifier {
     }
   }
 
-  Future<void> _readValues(DateTime now) async {
+  Future<Map<HealthKind, HealthSample>> _readValues(DateTime now) async {
     final result = <HealthKind, HealthSample>{};
     Object? problem;
     // One kind that cannot be read must not take the others along. It keeps its
@@ -223,6 +250,8 @@ class LiveController extends ChangeNotifier {
           HealthKind.oxygen,
           HealthKind.respiratoryRate,
           HealthKind.skinTemperature,
+          // The history only covers the last hour.
+          HealthKind.heartRate,
         },
         7,
       ),
@@ -254,6 +283,7 @@ class LiveController extends ChangeNotifier {
           time: last.time,
           value: night.fold(0.0, (sum, s) => sum + s.value) / night.length,
           source: last.source,
+          device: last.device,
         );
       }
     }
@@ -268,10 +298,33 @@ class LiveController extends ChangeNotifier {
         time: last.end ?? last.time,
         value: total,
         source: last.source,
+        device: last.device,
       );
     }
     if (result.isEmpty && problem != null) throw problem!;
-    values = result;
+    return result;
+  }
+
+  /// What measured last. Values of the body come from a tracker. Steps can also
+  /// come from the phone, so they only count when there is nothing else.
+  Future<HealthOrigin?> _findTracker(
+    Map<HealthKind, HealthSample> values,
+  ) async {
+    HealthSample? newest(Iterable<HealthSample?> samples) => samples.nonNulls
+        .fold(null, (a, b) => a == null || b.time.isAfter(a.time) ? b : a);
+    final sample =
+        newest([
+          for (final kind in HealthKind.values)
+            if (kind.isNightly ||
+                kind == HealthKind.heartRate ||
+                kind == HealthKind.vo2Max)
+              values[kind],
+        ]) ??
+        newest([
+          for (final kind in HealthKind.values)
+            if (kind.isAmount) values[kind],
+        ]);
+    return sample == null ? null : _health.originOf(sample);
   }
 
   void _trim() {

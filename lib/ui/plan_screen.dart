@@ -10,8 +10,8 @@ import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
+import 'focus_screen.dart';
 import 'format.dart';
-import 'navigation_screen.dart';
 import 'opens_here.dart';
 import 'place_search.dart';
 import 'ride_map.dart';
@@ -71,6 +71,9 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   /// Whether the user moved the map since the given tour was shown on it.
   bool _moved = false;
 
+  /// What the next tap on the map chooses, and what to do with it.
+  (String, void Function(Place))? _picking;
+
   /// Counts requests, so that an old answer never replaces a newer one.
   int _request = 0;
 
@@ -79,6 +82,8 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _services.settings.addListener(_onSport);
+      _services.again.addListener(_onAgain);
+      _onAgain();
       if (_sport == Sport.cycling) unawaited(_services.routing.prepare());
       if (await locate() && !_looking) _map.glide(here!, _openZoom);
     });
@@ -104,6 +109,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   @override
   void dispose() {
     _services.settings.removeListener(_onSport);
+    _services.again.removeListener(_onAgain);
     super.dispose();
   }
 
@@ -112,7 +118,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       ? (_vias.isEmpty ? 'Füge für die Rundtour ein Zwischenziel hinzu.' : null)
       : _destination == null
       ? (_vias.isEmpty
-            ? 'Wähle ein Ziel oder halte einen Punkt auf der Karte gedrückt.'
+            ? 'Wähle ein Ziel: mit seiner Adresse oder auf der Karte.'
             : 'Wähle noch ein Ziel.')
       : null;
 
@@ -204,6 +210,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       extraLabel: 'Mein Standort',
     );
     if (picked == null || !mounted) return;
+    if (picked.onMap) return _pickByTap('Start', _setStart);
     _setStart(picked.place);
   }
 
@@ -214,13 +221,26 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       extraLabel: 'Zurück zum Start (Rundtour)',
     );
     if (picked == null || !mounted) return;
+    if (picked.onMap) return _pickByTap('Ziel', _setDestination);
     _setDestination(picked.place);
   }
 
   Future<void> _pickVia() async {
-    final place = (await _search('Zwischenziel'))?.place;
-    if (place == null || !mounted) return;
-    _addVia(place);
+    final picked = await _search('Zwischenziel');
+    if (picked == null || !mounted) return;
+    if (picked.onMap) return _pickByTap('Zwischenziel', _addVia);
+    _addVia(picked.place!);
+  }
+
+  void _pickByTap(String title, void Function(Place) use) =>
+      setState(() => _picking = (title, use));
+
+  Future<void> _onTap(LatLng position) async {
+    final picking = _picking;
+    if (picking == null) return;
+    setState(() => _picking = null);
+    final place = await _services.routing.placeAt(position);
+    if (mounted) picking.$2(place);
   }
 
   void _setStart(Place? place) {
@@ -272,7 +292,19 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         builder: (_) => TourFinderScreen(around: _start),
       ),
     );
-    if (tour == null || !mounted) return;
+    if (tour != null && mounted) await _take(tour);
+  }
+
+  /// A finished tour that the user wants to do again.
+  void _onAgain() {
+    final tour = _services.again.value;
+    if (tour == null) return;
+    _services.again.value = null;
+    _take(tour);
+  }
+
+  Future<void> _take(GivenTour tour) async {
+    _picking = null;
     _backwards = false;
     // A loop can begin anywhere. A long way is hardly ever done as a whole.
     final here = this.here;
@@ -333,8 +365,8 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   }
 
   Future<void> _pickOnMap(LatLng position) async {
-    final place = Place('Punkt auf der Karte', position);
-    final action = await showModalBottomSheet<VoidCallback>(
+    setState(() => _picking = null);
+    final action = await showModalBottomSheet<void Function(Place)>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -342,17 +374,13 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (icon, text, action) in [
-              (
-                Icons.location_on,
-                'Als Ziel nehmen',
-                () => _setDestination(place),
-              ),
+              (Icons.location_on, 'Als Ziel nehmen', _setDestination),
               (
                 Icons.add_location_alt_outlined,
                 'Als Zwischenziel einfügen',
-                () => _addVia(place),
+                _addVia,
               ),
-              (Icons.trip_origin, 'Als Start nehmen', () => _setStart(place)),
+              (Icons.trip_origin, 'Als Start nehmen', _setStart),
             ])
               ListTile(
                 leading: Icon(icon),
@@ -363,7 +391,9 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         ),
       ),
     );
-    if (mounted) action?.call();
+    if (action == null) return;
+    final place = await _services.routing.placeAt(position);
+    if (mounted) action(place);
   }
 
   void _swap() {
@@ -389,15 +419,11 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     if (!mounted) return;
     if (problem != null) return showProblem(context, problem);
     if (_record && !_services.recorder.active) {
-      final recording = await _services.recorder.start(
-        sport: route.sport,
-        bike: _services.settings.bike,
-        name: route.tourName,
-      );
+      final recording = await _services.startTour();
       if (!mounted) return;
       if (recording != null) showProblem(context, recording);
     }
-    await openNavigation(context);
+    await openFocus(context);
   }
 
   Future<void> _openSaved() async {
@@ -483,6 +509,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
                 for (final v in _vias) v.position,
             ],
             position: here,
+            onTap: _onTap,
             onLongPress: _pickOnMap,
             onReady: () {
               if (_route case final route?) {
@@ -492,6 +519,25 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
               }
             },
             onMoved: () => _looking = _moved = true,
+          );
+          final pickingMap = Stack(
+            children: [
+              map,
+              if (_picking case (final title, _)?)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  top: 12,
+                  child: Center(
+                    child: InputChip(
+                      avatar: const Icon(Icons.touch_app, size: 18),
+                      label: Text('$title: tippe auf die Karte'),
+                      onDeleted: () => setState(() => _picking = null),
+                      deleteButtonTooltipMessage: 'Abbrechen',
+                    ),
+                  ),
+                ),
+            ],
           );
           final below = [
             if (_loading) const LinearProgressIndicator(),
@@ -529,7 +575,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
               child: Column(
                 children: [
                   _form(context),
-                  SizedBox(height: 260, child: map),
+                  SizedBox(height: 260, child: pickingMap),
                   ...below,
                 ],
               ),
@@ -538,7 +584,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           return Column(
             children: [
               _form(context),
-              Expanded(child: map),
+              Expanded(child: pickingMap),
               ...below,
             ],
           );
@@ -623,7 +669,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         'Mit Stellen der Schwierigkeit T${route.grade}: Alpinwandern, nur mit '
             'Erfahrung im Hochgebirge.',
       if (given.gaps.isNotEmpty)
-        'Der Weg hat kurze Lücken in der Karte. Dort ist die Linie gerade.',
+        'Der Weg hat Lücken. Dort ist die Linie gerade.',
       if (given.missing > 1000)
         '${formatDistance(given.missing)} des Wegs hängen nicht mit dem Rest '
             'zusammen und fehlen hier.',

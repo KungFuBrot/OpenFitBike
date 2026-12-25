@@ -21,9 +21,12 @@ class TrackStats {
   double? lowest;
   double? highest;
 
+  /// Height at the last point, without the noise of GPS.
+  double? get elevation => _smoothed;
+
   /// Metres per second while moving.
   double get averageSpeed =>
-      moving.inSeconds == 0 ? 0 : distance / moving.inSeconds;
+      moving.inSeconds == 0 ? 0 : distance * 1000 / moving.inMilliseconds;
 
   TrackPoint? _anchor;
   TrackPoint? _previous;
@@ -73,6 +76,19 @@ class TrackStats {
     }
     _previous = p;
     _addElevation(p);
+  }
+
+  /// Begins a new stretch after a pause. What lies between the last point and
+  /// the next one does not count.
+  void newStretch() {
+    _anchor = null;
+    _previous = null;
+    _rawElevation = null;
+    _smoothed = null;
+    _climbBase = null;
+    _dropBase = null;
+    _speeds.clear();
+    _recent.clear();
   }
 
   void _addSpeed(TrackPoint p) {
@@ -135,9 +151,13 @@ class TrackStats {
   static TrackStats of(
     Iterable<TrackPoint> track, [
     Sport sport = Sport.cycling,
+    List<Pause> pauses = const [],
   ]) {
     final stats = TrackStats(sport);
-    track.forEach(stats.add);
+    for (final stretch in pauses.split(track, (p) => p.time)) {
+      stats.newStretch();
+      stretch.forEach(stats.add);
+    }
     return stats;
   }
 }
@@ -170,16 +190,31 @@ List<HealthSample> mergeHeartRate(List<HealthSample> samples) {
   return merged;
 }
 
+/// The time from each sample to the next one in milliseconds, with the mean of
+/// both values. Nothing counts across one of the [pauses].
+Iterable<(int, double)> _steps(
+  List<HealthSample> series,
+  List<Pause> pauses,
+) sync* {
+  for (final stretch in pauses.split(series, (s) => s.time)) {
+    for (var i = 1; i < stretch.length; i++) {
+      final (a, b) = (stretch[i - 1], stretch[i]);
+      yield (
+        min(b.time.difference(a.time).inMilliseconds, _maxHeartRateStep),
+        (a.value + b.value) / 2,
+      );
+    }
+  }
+}
+
 /// How long each heart rate lasted, in seconds.
-Map<int, int> secondsPerHeartRate(List<HealthSample> series) {
+Map<int, int> secondsPerHeartRate(
+  List<HealthSample> series, [
+  List<Pause> pauses = const [],
+]) {
   final millis = <int, int>{};
-  for (var i = 1; i < series.length; i++) {
-    final dt = min(
-      series[i].time.difference(series[i - 1].time).inMilliseconds,
-      _maxHeartRateStep,
-    );
-    final bpm = ((series[i].value + series[i - 1].value) / 2).round();
-    millis.update(bpm, (sum) => sum + dt, ifAbsent: () => dt);
+  for (final (dt, value) in _steps(series, pauses)) {
+    millis.update(value.round(), (sum) => sum + dt, ifAbsent: () => dt);
   }
   return {
     for (final MapEntry(:key, :value) in millis.entries)
@@ -191,17 +226,15 @@ Map<int, int> secondsPerHeartRate(List<HealthSample> series) {
 const _maxHeartRateStep = 60000;
 
 /// Mean over time, so dense and sparse stretches of samples count equally.
-double? averageOverTime(List<HealthSample> series) {
+double? averageOverTime(
+  List<HealthSample> series, [
+  List<Pause> pauses = const [],
+]) {
   if (series.isEmpty) return null;
-  if (series.length == 1) return series.first.value;
   var sum = 0.0;
-  var weight = 0.0;
-  for (var i = 1; i < series.length; i++) {
-    final dt = min(
-      series[i].time.difference(series[i - 1].time).inMilliseconds,
-      _maxHeartRateStep,
-    );
-    sum += dt * (series[i].value + series[i - 1].value) / 2;
+  var weight = 0;
+  for (final (dt, value) in _steps(series, pauses)) {
+    sum += dt * value;
     weight += dt;
   }
   return weight == 0 ? series.first.value : sum / weight;
@@ -209,24 +242,31 @@ double? averageOverTime(List<HealthSample> series) {
 
 /// Total of an amount between [from] and [to]. Intervals that only partly
 /// overlap count in proportion. Phone and tracker often count the same steps,
-/// so only the source with the highest total is used.
+/// so only the source with the highest total is used. Time in [pauses] does not
+/// count.
 double? amountWithin(
   Iterable<HealthSample> samples,
   HealthKind kind,
   DateTime from,
-  DateTime to,
-) {
+  DateTime to, [
+  List<Pause> pauses = const [],
+]) {
   final totals = <String, double>{};
   for (final s in samples.where((s) => s.kind == kind)) {
     final end = s.end ?? s.time;
     final length = end.difference(s.time).inMilliseconds;
     var share = 0.0;
     if (length <= 0) {
-      if (!s.time.isBefore(from) && !s.time.isAfter(to)) share = 1;
+      if (!s.time.isBefore(from) &&
+          !s.time.isAfter(to) &&
+          !pauses.cover(s.time)) {
+        share = 1;
+      }
     } else {
       final a = s.time.isAfter(from) ? s.time : from;
       final b = end.isBefore(to) ? end : to;
-      share = max(0, b.difference(a).inMilliseconds) / length;
+      final counts = b.difference(a) - pauses.between(a, b);
+      share = max(0, counts.inMilliseconds) / length;
     }
     if (share > 0) {
       totals.update(
@@ -241,8 +281,12 @@ double? amountWithin(
 
 /// Fills in the summary of [tour] from its track and health samples.
 Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
-  final stats = TrackStats.of(track, tour.sport);
-  final heart = mergeHeartRate(health);
+  final pauses = tour.pauses;
+  final stats = TrackStats.of(track, tour.sport, pauses);
+  final heart = [
+    for (final s in mergeHeartRate(health))
+      if (!pauses.cover(s.time)) s,
+  ];
   final end = tour.end ?? tour.start;
   return Tour(
     id: tour.id,
@@ -259,16 +303,25 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
       for (final p in track)
         if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) p.position,
     ]),
-    averageHeartRate: averageOverTime(heart),
+    averageHeartRate: averageOverTime(heart, pauses),
     maxHeartRate: heart.isEmpty ? null : heart.map((s) => s.value).reduce(max),
     energy:
-        amountWithin(health, HealthKind.activeEnergy, tour.start, end) ??
-        amountWithin(health, HealthKind.totalEnergy, tour.start, end),
-    heartSeconds: secondsPerHeartRate(heart),
+        amountWithin(
+          health,
+          HealthKind.activeEnergy,
+          tour.start,
+          end,
+          pauses,
+        ) ??
+        amountWithin(health, HealthKind.totalEnergy, tour.start, end, pauses),
+    heartSeconds: secondsPerHeartRate(heart, pauses),
+    pauses: pauses,
+    note: tour.note,
+    favorite: tour.favorite,
   );
 }
 
-/// Replaces stored samples with freshly read ones, kind by kind. Fitbit data
+/// Replaces stored samples with freshly read ones, kind by kind. Tracker data
 /// reaches Health Connect only after a sync, so a later read is usually more
 /// complete. A read that returns less never deletes what is already there.
 List<HealthSample> refreshSamples(

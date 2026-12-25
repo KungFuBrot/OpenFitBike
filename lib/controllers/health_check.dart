@@ -5,12 +5,19 @@ enum HealthState { notAllowed, empty, found, failed }
 
 /// What Health Connect has of one kind of data.
 class HealthFinding {
-  const HealthFinding(this.kind, this.state, {this.sample, this.problem});
+  const HealthFinding(
+    this.kind,
+    this.state, {
+    this.sample,
+    this.origin,
+    this.problem,
+  });
   final HealthKind kind;
   final HealthState state;
 
   /// The newest sample.
   final HealthSample? sample;
+  final HealthOrigin? origin;
   final String? problem;
 
   String get label => switch (kind) {
@@ -28,9 +35,9 @@ class HealthFinding {
   }.contains(kind);
 }
 
-/// Whether Google Health passes anything on. The nightly values tell: only a
-/// band has them, while steps and heart rate can come from elsewhere.
-bool googleShares(List<HealthFinding> findings) => findings.any(
+/// Whether the app of a tracker passes anything on. The nightly values tell:
+/// only a tracker has them, while steps and heart rate can come from elsewhere.
+bool trackerShares(List<HealthFinding> findings) => findings.any(
   (f) =>
       f.state == HealthState.found &&
       const {
@@ -80,6 +87,7 @@ Future<List<HealthFinding>> checkHealth(HealthSource health) async {
           kind,
           sample == null ? HealthState.empty : HealthState.found,
           sample: sample,
+          origin: sample == null ? null : await health.originOf(sample),
         ),
       );
     } catch (e) {

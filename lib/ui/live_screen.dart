@@ -237,9 +237,10 @@ class _HeartRateCard extends StatelessWidget {
                         color: ChartColors.heartRate(context),
                         colorAt: (y) => heartColor(y, maximum),
                         points: history,
+                        isLive: isLive,
                         minSpanX: 300,
                         minSpanY: 20,
-                        height: 120,
+                        height: 130,
                         formatX: (x) => formatTime(
                           DateTime.fromMillisecondsSinceEpoch(
                             (x * 1000).round(),

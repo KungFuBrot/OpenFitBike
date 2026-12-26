@@ -8,13 +8,17 @@ import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services.dart';
 import 'chart.dart';
+import 'cockpit.dart';
 import 'export_sheet.dart';
 import 'format.dart';
 import 'heart_colors.dart';
+import 'motion.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
+import 'route_thumbnail.dart';
 import 'section_card.dart';
 import 'settings_screen.dart';
+import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_insights.dart';
 import 'zone_bars.dart';
@@ -263,16 +267,7 @@ class _TourScreenState extends State<TourScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(tour.name, style: Theme.of(context).textTheme.titleLarge),
-                Text(
-                  [
-                    tr(
-                      '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
-                      '${formatDate(tour.start)}, ${formatTime(tour.start)}',
-                    ),
-                    if (tour.bike case final bike?) bike.label,
-                  ].join('  ·  '),
-                ),
+                _Headline(tour),
                 const SizedBox(height: 12),
                 _Insights(
                   insightsOf(
@@ -368,23 +363,36 @@ class _TourScreenState extends State<TourScreen> {
 
     return [
       SectionCard(
-        title: tr('Strecke und Tempo', 'Distance and speed'),
+        title: tr('Tempo', 'Speed'),
+        icon: Icons.speed,
+        color: ChartColors.speed(context),
         children: [
           StatGrid([
             Stat(
-              tr('Strecke', 'Distance'),
-              formatDistance(tour.distance),
-              amount: (tour.distance, formatDistance),
+              tr('In Bewegung', 'Moving'),
+              formatDuration(tour.moving),
+              icon: Icons.timer_outlined,
             ),
-            Stat(tr('Zeit', 'Time'), formatDuration(tour.duration)),
-            Stat(tr('In Bewegung', 'Moving'), formatDuration(tour.moving)),
             if (tour.paused > Duration.zero)
-              Stat(tr('Pausen', 'Pauses'), formatDuration(tour.paused)),
-            Stat(tr('Ø Tempo', 'Avg. speed'), formatSpeed(tour.averageSpeed)),
+              Stat(
+                tr('Pausen', 'Pauses'),
+                formatDuration(tour.paused),
+                icon: Icons.pause,
+              ),
             if (tour.maxSpeed case final v? when v > 0)
-              Stat(tr('Max. Tempo', 'Max. speed'), formatSpeed(v)),
+              Stat(
+                tr('Max. Tempo', 'Max. speed'),
+                formatSpeed(v),
+                icon: Icons.keyboard_double_arrow_up,
+                color: ChartColors.speed(context),
+              ),
             if (view.steps case final n?)
-              Stat(tr('Schritte', 'Steps'), formatNumber(n)),
+              Stat(
+                tr('Schritte', 'Steps'),
+                formatNumber(n),
+                icon: Icons.directions_walk,
+                color: ChartColors.elevation(context),
+              ),
           ]),
           if (view.speed.length > 1)
             chart(
@@ -397,16 +405,38 @@ class _TourScreenState extends State<TourScreen> {
       ),
       SectionCard(
         title: tr('Puls und Energie', 'Heart rate and energy'),
+        icon: Icons.favorite,
+        color: ChartColors.heartRate(context),
         children: [
           StatGrid([
             if (tour.averageHeartRate case final h?)
-              Stat(tr('Ø Puls', 'Avg. heart rate'), '${h.round()} bpm'),
+              Stat(
+                tr('Ø Puls', 'Avg. heart rate'),
+                '${h.round()} bpm',
+                icon: Icons.favorite,
+                color: heartColor(h, maximum),
+              ),
             if (tour.maxHeartRate case final h?)
-              Stat(tr('Max. Puls', 'Max. heart rate'), '${h.round()} bpm'),
+              Stat(
+                tr('Max. Puls', 'Max. heart rate'),
+                '${h.round()} bpm',
+                icon: Icons.favorite,
+                color: heartColor(h, maximum),
+              ),
             if (energy != null)
-              Stat(tr('Energie', 'Energy'), formatEnergy(energy)),
+              Stat(
+                tr('Energie', 'Energy'),
+                formatEnergy(energy),
+                icon: Icons.local_fire_department,
+                color: ChartColors.power(context),
+              ),
             if (view.oxygen case final o?)
-              Stat(tr('Sauerstoff', 'Oxygen'), formatPercent(formatNumber(o))),
+              Stat(
+                tr('Sauerstoff', 'Oxygen'),
+                formatPercent(formatNumber(o)),
+                icon: Icons.water_drop,
+                color: ChartColors.speed(context),
+              ),
           ]),
           if (hasHeart) ...[
             chart(
@@ -462,12 +492,29 @@ class _TourScreenState extends State<TourScreen> {
       if (view.elevation.length > 1)
         SectionCard(
           title: tr('Höhe', 'Elevation'),
+          icon: Icons.landscape,
+          color: ChartColors.elevation(context),
           children: [
             StatGrid([
-              Stat(tr('Anstieg', 'Ascent'), '${tour.ascent.round()} m'),
-              Stat(tr('Abstieg', 'Descent'), '${view.descent.round()} m'),
+              Stat(
+                tr('Anstieg', 'Ascent'),
+                '${tour.ascent.round()} m',
+                icon: Icons.north_east,
+                color: ChartColors.elevation(context),
+              ),
+              Stat(
+                tr('Abstieg', 'Descent'),
+                '${view.descent.round()} m',
+                icon: Icons.south_east,
+                color: ChartColors.elevation(context),
+              ),
               if (view.highest case final top?)
-                Stat(tr('Höchster Punkt', 'Highest point'), '${top.round()} m'),
+                Stat(
+                  tr('Höchster Punkt', 'Highest point'),
+                  '${top.round()} m',
+                  icon: Icons.flag,
+                  color: ChartColors.elevation(context),
+                ),
             ]),
             chart(
               tr('Höhenprofil', 'Elevation profile'),
@@ -482,9 +529,18 @@ class _TourScreenState extends State<TourScreen> {
       if (view.power.length > 1)
         SectionCard(
           title: tr('Leistung, grob geschätzt', 'Power, roughly estimated'),
+          icon: Icons.bolt,
+          color: ChartColors.power(context),
           children: [
             if (view.averagePower case final p?)
-              StatGrid([Stat(tr('Ø Leistung', 'Avg. power'), formatPower(p))]),
+              StatGrid([
+                Stat(
+                  tr('Ø Leistung', 'Avg. power'),
+                  formatPower(p),
+                  icon: Icons.bolt,
+                  color: ChartColors.power(context),
+                ),
+              ]),
             chart(
               tr('Leistung', 'Power'),
               view.power,
@@ -498,6 +554,127 @@ class _TourScreenState extends State<TourScreen> {
   }
 
   static String _time(double x) => formatDuration(Duration(seconds: x.round()));
+}
+
+/// The tour in its three most important numbers, in front of the shape of its
+/// way.
+class _Headline extends StatelessWidget {
+  const _Headline(this.tour);
+  final Tour tour;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final text = theme.textTheme;
+    final (:colors, :ink) = accentOf(theme.colorScheme);
+    final soft = ink.withValues(alpha: 0.85);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 4,
+            bottom: 4,
+            right: 0,
+            width: 170,
+            child: ExcludeSemantics(
+              child: RouteShape(
+                tour.outline ?? const [],
+                color: ink.withValues(alpha: 0.18),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  spacing: 10,
+                  children: [
+                    Icon(sportIcon(tour.sport), color: ink),
+                    Expanded(
+                      child: Text(
+                        tour.name,
+                        style: text.titleLarge?.copyWith(color: ink),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    tr(
+                      '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                      '${formatDate(tour.start)}, ${formatTime(tour.start)}',
+                    ),
+                    if (tour.bike case final bike?) bike.label,
+                  ].join('  ·  '),
+                  style: text.bodyMedium?.copyWith(color: soft),
+                ),
+                const SizedBox(height: 12),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: CountUp(
+                    tour.distance,
+                    format: formatDistance,
+                    style: text.displayMedium?.copyWith(
+                      color: ink,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  spacing: 12,
+                  children: [
+                    for (final (label, value) in [
+                      (tr('Zeit', 'Time'), formatDuration(tour.duration)),
+                      (
+                        tr('Ø Tempo', 'Avg. speed'),
+                        formatSpeed(tour.averageSpeed),
+                      ),
+                      if (tour.ascent >= 1)
+                        (tr('Anstieg', 'Ascent'), '${tour.ascent.round()} m'),
+                    ])
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodySmall?.copyWith(color: soft),
+                            ),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                value,
+                                style: text.titleLarge?.copyWith(color: ink),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// What stands out about the tour.

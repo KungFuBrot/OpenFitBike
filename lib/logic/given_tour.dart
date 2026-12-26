@@ -24,6 +24,7 @@ class GivenTour {
     this.loose = false,
     this.back,
     this.facts,
+    this.fileId,
   }) : elevations = elevations ?? List.filled(points.length, null);
 
   /// The line of a route that was saved.
@@ -33,7 +34,9 @@ class GivenTour {
         sport: route.sport,
         points: route.points,
         elevations: route.heights.isEmpty ? null : route.heights,
+        loose: route.loose,
         facts: route.facts,
+        fileId: route.isFromFile ? route.id : null,
       );
 
   /// The way of a finished tour, to do it again. Null when it is too short to
@@ -98,6 +101,10 @@ class GivenTour {
   /// Of a signposted way.
   final WayFacts? facts;
 
+  /// Of a tour from a GPX file. The same file has the same one, so the app
+  /// keeps the tour under it.
+  final String? fileId;
+
   late final double length = lengthOf(points);
   late final bool isLoop = closesLoop(points);
 
@@ -118,6 +125,7 @@ class GivenTour {
     loose: loose,
     back: back,
     facts: facts ?? this.facts,
+    fileId: fileId,
   );
 
   GivenTour withSport(Sport sport) =>
@@ -388,6 +396,7 @@ PlannedRoute plainRoute(GivenTour tour, {String? id}) {
     busyShare: 0,
     preferPaths: true,
     given: true,
+    loose: tour.loose,
     facts: tour.facts,
   );
 }

@@ -15,6 +15,7 @@ import '../models.dart';
 import '../services.dart';
 import '../services/heart_rate_sensor.dart';
 import 'chart.dart';
+import 'cockpit.dart';
 import 'format.dart';
 import 'heart_colors.dart';
 import 'motion.dart';
@@ -85,6 +86,10 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   TrackPoint? _seen;
   Place? _announced;
 
+  /// The destination was reached while this screen was open.
+  bool _celebrates = false;
+  late bool _arrived;
+
   /// The tour is being saved, and its page opens next.
   bool _ending = false;
 
@@ -100,6 +105,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     _shown = _position ?? way.firstOrNull;
     _seen = _point;
     _announced = _navigation.reached;
+    _arrived = _navigation.arrived;
     _turn();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _clock.value++);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -146,6 +152,10 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           'Stop reached: ${reached.name}',
         ),
       );
+    }
+    if (_navigation.arrived != _arrived) {
+      _arrived = _navigation.arrived;
+      if (_arrived) setState(() => _celebrates = true);
     }
     final point = _point;
     if (point == null || identical(point, _seen)) return;
@@ -319,7 +329,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       );
     }
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Scaffold(
+    final page = Scaffold(
       body: Column(
         children: [
           ListenableBuilder(
@@ -331,9 +341,18 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
               builder: (context, constraints) => Column(
                 children: [
                   Expanded(
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([_navigation, _recorder]),
-                      builder: _buildMap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([
+                            _navigation,
+                            _recorder,
+                          ]),
+                          builder: _buildMap,
+                        ),
+                      ),
                     ),
                   ),
                   SafeArea(
@@ -358,6 +377,12 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           ),
         ],
       ),
+    );
+    return Stack(
+      children: [
+        page,
+        if (_celebrates) const Positioned.fill(child: Confetti()),
+      ],
     );
   }
 
@@ -512,7 +537,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   Widget _buildPanel(BuildContext context, double most) {
     final tour = _recorder.tour;
     final route = _navigation.route;
-    final profile = _profile(context, route);
+    final stats = tour == null ? const <Stat>[] : _stats(context, tour);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -520,29 +545,33 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: max(0, most - 72)),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Column(
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _pulse(context)),
-                    Expanded(child: _speed(context)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                if (_stats(tour, route) case final stats)
-                  StatGrid(
-                    stats,
-                    columns: route != null && tour != null ? 4 : 3,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            // In a pause the numbers rest, and it shows.
+            child: AnimatedOpacity(
+              opacity: _recorder.paused ? 0.65 : 1,
+              duration: motion(context, 400),
+              child: Column(
+                spacing: 8,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [
+                      _pulse(context),
+                      Expanded(child: _middle(context, tour, route)),
+                      _speed(context),
+                    ],
                   ),
-                ?profile,
-              ],
+                  if (route != null) _way(context, route, tour != null),
+                  if (stats.isNotEmpty) StatGrid(stats, columns: 5),
+                  ?_profile(context, route),
+                ],
+              ),
             ),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: tour == null ? _navigationButtons() : _tourButtons(context),
         ),
       ],
@@ -554,19 +583,34 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     final scheme = Theme.of(context).colorScheme;
     final maximum = _services.settings.maxHeartRate;
     final heart = liveHeartRate(live);
-    return _BigNumber(
-      icon: Icons.favorite,
-      color: heart == null
-          ? scheme.outline
-          : heartColor(heart.toDouble(), maximum),
-      value: heart == null ? '–' : '$heart',
+    final color = heart == null
+        ? scheme.outline
+        : heartColor(heart.toDouble(), maximum);
+    // Nobody rides with less than this part of the maximum.
+    const least = 0.4;
+    double part(double ofMaximum) => (ofMaximum - least) / (1 - least);
+    return RingGauge(
+      part: heart == null ? null : part(heart / (maximum ?? usualMaximum)),
+      color: color,
+      steps: [
+        for (final zone in HeartZone.values)
+          (part(0.5 + 0.1 * zone.index), zoneColor(zone)),
+      ],
+      value: heart == null
+          ? const Text('–')
+          : CountUp(
+              heart.toDouble(),
+              format: (v) => '${v.round()}',
+              milliseconds: _quick,
+            ),
       unit: 'bpm',
+      symbol: BeatingHeart(beatsPerMinute: heart, color: color, size: 22),
       note: heart != null
           ? (maximum == null
                 ? tr('Puls', 'Heart rate')
                 : HeartZone.of(heart, maximum).title)
           : live.sensorName == null
-          ? tr('Pulssensor verbinden', 'Connect heart rate sensor')
+          ? tr('Sensor verbinden', 'Connect sensor')
           : switch (live.sensorState) {
               SensorState.connected => tr('Puls', 'Heart rate'),
               SensorState.notWorn => tr('Nicht getragen', 'Not being worn'),
@@ -579,58 +623,190 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
 
   Widget _speed(BuildContext context) {
     final speed = _point?.speed;
-    return _BigNumber(
-      icon: Icons.speed,
+    final stats = _recorder.active ? _recorder.stats : null;
+    final sport = _recorder.tour?.sport ?? _navigation.route?.sport;
+    final usual = sport == Sport.hiking ? 8 : 40;
+    // A full ring for the usual top speed, or for the own one when it is
+    // higher, in whole tens.
+    final top = max(stats?.maxSpeed ?? 0, speed ?? 0) * 3.6;
+    final full = top <= usual ? usual : (top / 10).ceil() * 10;
+    final average = stats?.averageSpeed ?? 0;
+    return RingGauge(
+      part: speed == null ? null : speed * 3.6 / full,
       color: ChartColors.speed(context),
-      value: speed == null ? '–' : formatSpeed(speed).replaceFirst(' km/h', ''),
+      mark: average * 3.6 / full,
+      value: speed == null
+          ? const Text('–')
+          : CountUp(
+              speed * 3.6,
+              format: (v) => formatDecimal(v, 1),
+              milliseconds: _quick,
+            ),
       unit: 'km/h',
+      symbol: Icon(
+        sportIcon(sport ?? Sport.cycling),
+        size: 22,
+        color: ChartColors.speed(context),
+      ),
       note: tr('Tempo', 'Speed'),
     );
   }
 
-  List<Stat> _stats(Tour? tour, PlannedRoute? route) {
-    final progress = _navigation.progress;
-    final guidance = [
-      if (route != null) ...[
-        Stat(
-          tr('Noch', 'Left'),
-          formatDistance(progress?.remaining ?? route.distance),
+  /// Between the rings: time and distance of the tour, or what is left of the
+  /// route.
+  Widget _middle(BuildContext context, Tour? tour, PlannedRoute? route) {
+    final theme = Theme.of(context);
+    final faint = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    Widget number(String label, String value, {Widget? sign}) => Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 6,
+          children: [
+            ?sign,
+            Flexible(child: Text(label, maxLines: 1, style: faint)),
+          ],
         ),
-        Stat(
-          tr('Ankunft', 'Arrival'),
-          formatTime(
-            DateTime.now().add(progress?.remainingTime ?? route.duration),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: theme.textTheme.headlineMedium?.copyWith(
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
-    ];
-    if (tour == null) return guidance;
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        spacing: 10,
+        children: [
+          if (tour != null) ...[
+            number(
+              tr('Zeit', 'Time'),
+              formatDuration(_recorder.elapsed),
+              sign: RecordingDot(
+                isOn: _clock.value.isEven,
+                isPaused: _recorder.paused,
+              ),
+            ),
+            number(
+              tr('Strecke', 'Distance'),
+              formatDistance(_recorder.stats.distance),
+            ),
+          ] else if (route != null) ...[
+            number(tr('Noch', 'Left'), _left(route)),
+            number(tr('Ankunft', 'Arrival'), _arrival(route)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The last metres to the exact place do not matter any more on arrival.
+  String _left(PlannedRoute route) => formatDistance(
+    _navigation.arrived ? 0 : _navigation.progress?.remaining ?? route.distance,
+  );
+
+  String _arrival(PlannedRoute route) => formatTime(
+    DateTime.now().add(_navigation.progress?.remainingTime ?? route.duration),
+  );
+
+  /// How far the user is along the route.
+  Widget _way(BuildContext context, PlannedRoute route, bool withNumbers) {
+    final theme = Theme.of(context);
+    final faint = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final along = _navigation.progress?.along ?? 0;
+    final left = _navigation.progress?.remaining ?? route.distance;
+    return Column(
+      children: [
+        RouteBar(
+          part: _navigation.arrived
+              ? 1
+              : along + left <= 0
+              ? 0
+              : along / (along + left),
+          icon: sportIcon(route.sport),
+        ),
+        if (withNumbers)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final (label, value) in [
+                (tr('Noch', 'Left'), _left(route)),
+                (tr('Ankunft', 'Arrival'), _arrival(route)),
+              ])
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        Text(label, style: faint),
+                        Text(value, style: theme.textTheme.titleSmall),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  List<Stat> _stats(BuildContext context, Tour tour) {
     final stats = _recorder.stats;
     final settings = _services.settings;
     final body = settings.bodyFor(tour);
     final energy = settings.energyOf(_recorder.snapshot!);
     final cycling = tour.sport == Sport.cycling;
     return [
-      Stat(tr('Zeit', 'Time'), formatDuration(_recorder.elapsed)),
-      Stat(tr('Strecke', 'Distance'), formatDistance(stats.distance)),
-      ...guidance,
-      Stat(tr('Ø Tempo', 'Avg. speed'), formatSpeed(stats.averageSpeed)),
-      Stat(tr('Anstieg', 'Ascent'), '${stats.ascent.round()} m'),
+      Stat(
+        tr('Ø Tempo', 'Avg. speed'),
+        formatSpeed(stats.averageSpeed),
+        icon: Icons.speed,
+        color: ChartColors.speed(context),
+      ),
+      Stat(
+        tr('Anstieg', 'Ascent'),
+        '${stats.ascent.round()} m',
+        icon: Icons.landscape,
+        color: ChartColors.elevation(context),
+      ),
       if (_recorder.steps case final steps?)
-        Stat(tr('Schritte', 'Steps'), formatNumber(steps.toDouble())),
+        Stat(
+          tr('Schritte', 'Steps'),
+          formatNumber(steps.toDouble()),
+          icon: Icons.directions_walk,
+          color: ChartColors.elevation(context),
+        ),
       // Without a weight there is nothing to estimate from.
       if (body.weight != null) ...[
         Stat(
           tr('Energie', 'Energy'),
           energy == null ? '–' : formatEnergy(energy),
+          icon: Icons.local_fire_department,
+          color: ChartColors.power(context),
         ),
         if (cycling && !body.bike.hasMotor)
-          Stat(tr('Leistung', 'Power'), switch (_recorder.paused
-              ? null
-              : currentPower(_recorder.track, body)) {
-            final power? => formatPower(power),
-            null => '–',
-          }),
+          Stat(
+            tr('Leistung', 'Power'),
+            switch (_recorder.paused
+                ? null
+                : currentPower(_recorder.track, body)) {
+              final power? => formatPower(power),
+              null => '–',
+            },
+            icon: Icons.bolt,
+            color: ChartColors.power(context),
+          ),
       ],
     ];
   }
@@ -661,23 +837,35 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            [
-              tr(
-                'Höhe ${valueAt(points, marker).round()} m',
-                'Elevation ${valueAt(points, marker).round()} m',
+          Row(
+            spacing: 6,
+            children: [
+              Icon(
+                Icons.terrain,
+                size: 16,
+                color: ChartColors.elevation(context),
               ),
-              if (planned != null)
-                tr(
-                  'noch ${planned.climbAfter(along).round()} m bergauf',
-                  '${planned.climbAfter(along).round()} m still to climb',
+              Flexible(
+                child: Text(
+                  [
+                    tr(
+                      'Höhe ${valueAt(points, marker).round()} m',
+                      'Elevation ${valueAt(points, marker).round()} m',
+                    ),
+                    if (planned != null)
+                      tr(
+                        'noch ${planned.climbAfter(along).round()} m bergauf',
+                        '${planned.climbAfter(along).round()} m still to climb',
+                      ),
+                  ].join('  ·  '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-            ].join('  ·  '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+              ),
+            ],
           ),
           Expanded(
             child: LayoutBuilder(
@@ -701,7 +889,13 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
 
   static const _profileHeight = 118.0;
 
+  /// Numbers that change every second have to stand still to be read.
+  static const _quick = 250;
+
   static const _buttonSize = Size.fromHeight(56);
+  static final _buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(20),
+  );
 
   Widget _tourButtons(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -709,25 +903,37 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     return Row(
       children: [
         Expanded(
-          child: paused
-              ? FilledButton.icon(
-                  style: FilledButton.styleFrom(minimumSize: _buttonSize),
-                  onPressed: _recorder.resume,
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(tr('Weiter', 'Resume')),
-                )
-              : FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(minimumSize: _buttonSize),
-                  onPressed: _recorder.busy ? null : _recorder.pause,
-                  icon: const Icon(Icons.pause),
-                  label: const Text('Pause'),
-                ),
+          child: AnimatedSwitcher(
+            duration: motion(context, 250),
+            child: paused
+                ? FilledButton.icon(
+                    key: const ValueKey('resume'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: _buttonSize,
+                      shape: _buttonShape,
+                    ),
+                    onPressed: _recorder.resume,
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(tr('Weiter', 'Resume')),
+                  )
+                : FilledButton.tonalIcon(
+                    key: const ValueKey('pause'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: _buttonSize,
+                      shape: _buttonShape,
+                    ),
+                    onPressed: _recorder.busy ? null : _recorder.pause,
+                    icon: const Icon(Icons.pause),
+                    label: const Text('Pause'),
+                  ),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton.icon(
             style: FilledButton.styleFrom(
               minimumSize: _buttonSize,
+              shape: _buttonShape,
               backgroundColor: scheme.error,
               foregroundColor: scheme.onError,
             ),
@@ -744,7 +950,10 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     children: [
       Expanded(
         child: OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(minimumSize: _buttonSize),
+          style: OutlinedButton.styleFrom(
+            minimumSize: _buttonSize,
+            shape: _buttonShape,
+          ),
           onPressed: _recorder.busy ? null : _record,
           icon: const Icon(Icons.fiber_manual_record),
           label: Text(tr('Aufzeichnen', 'Record')),
@@ -753,7 +962,10 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       const SizedBox(width: 12),
       Expanded(
         child: FilledButton(
-          style: FilledButton.styleFrom(minimumSize: _buttonSize),
+          style: FilledButton.styleFrom(
+            minimumSize: _buttonSize,
+            shape: _buttonShape,
+          ),
           onPressed: _endNavigation,
           child: Text(tr('Navigation beenden', 'End navigation')),
         ),
@@ -762,10 +974,17 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   );
 
   Widget _viaStrip(BuildContext context, Place place, double? distance) =>
-      Padding(
+      Container(
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         padding: const EdgeInsets.only(left: 16, right: 4),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+        ),
         child: Row(
+          spacing: 8,
           children: [
+            const Icon(Icons.pin_drop_outlined, size: 18),
             Expanded(
               child: Text(
                 distance == null
@@ -835,31 +1054,40 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
             : turn.text,
       ),
     };
-    final background = off ? scheme.errorContainer : scheme.primaryContainer;
-    final ink = off ? scheme.onErrorContainer : scheme.onPrimaryContainer;
-    return AnimatedContainer(
-      duration: motion(context, 300),
-      color: background,
-      child: SafeArea(
-        bottom: false,
+    final accent = accentOf(scheme);
+    final ink = off ? scheme.onErrorContainer : accent.ink;
+    // The ring around the sign closes over the last metres.
+    final hiking = _navigation.route?.sport == Sport.hiking;
+    final leads = turn != null && !off && !_navigation.rerouting;
+    final distance = leads ? progress!.distanceToTurn! : double.infinity;
+    return SafeArea(
+      bottom: false,
+      child: AnimatedContainer(
+        duration: motion(context, 400),
+        margin: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: off
+                ? [scheme.errorContainer, scheme.errorContainer]
+                : accent.colors,
+          ),
+          borderRadius: BorderRadius.circular(28),
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              // A new instruction pops in, so that it is noticed.
-              AnimatedSwitcher(
-                duration: motion(context, 300),
-                switchInCurve: Curves.easeOutBack,
-                transitionBuilder: (child, animation) => ScaleTransition(
-                  scale: animation,
-                  child: FadeTransition(opacity: animation, child: child),
-                ),
-                child: Icon(
-                  icon,
-                  key: ValueKey((icon, turn?.pointIndex)),
-                  size: 56,
-                  color: ink,
-                ),
+              TurnSign(
+                icon: icon,
+                color: ink,
+                turn: turn?.pointIndex,
+                nearness: _navigation.arrived
+                    ? 1
+                    : 1 - distance / (hiking ? 100 : 300),
+                isUrgent:
+                    !_navigation.arrived && distance <= (hiking ? 25 : 60),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -873,10 +1101,13 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: ink,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          title,
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: ink,
+                          ),
                         ),
                       ),
                       if (subtitle.isNotEmpty)
@@ -901,65 +1132,6 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// A number that can be read at a glance while riding.
-class _BigNumber extends StatelessWidget {
-  const _BigNumber({
-    required this.icon,
-    required this.color,
-    required this.value,
-    required this.unit,
-    required this.note,
-    this.onTap,
-  });
-  final IconData icon;
-  final Color color;
-  final String value;
-  final String unit;
-  final String note;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final faint = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              children: [
-                Icon(icon, color: color, size: 28),
-                const SizedBox(width: 8),
-                Text(
-                  value,
-                  style: theme.textTheme.displaySmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(unit, style: faint),
-              ],
-            ),
-          ),
-          Text(
-            note,
-            style: faint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
       ),
     );
   }

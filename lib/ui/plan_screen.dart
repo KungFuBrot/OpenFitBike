@@ -11,6 +11,7 @@ import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
+import 'chart.dart';
 import 'focus_screen.dart';
 import 'format.dart';
 import 'opens_here.dart';
@@ -333,6 +334,11 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         (tour.isLoop
             ? tour.distanceFrom(here) < 2000
             : tour.length > (tour.sport == Sport.hiking ? 30000 : 100000));
+    // Its details may be known from the last time. Then it needs no network.
+    final saved = _services.library.routes
+        .where((r) => r.id == tour.fileId && r.sections.isNotEmpty)
+        .firstOrNull;
+    if (saved != null && !_enterNearby) return _openRoute(saved);
     // First, or the change of the sport would look up the tour before.
     _given = tour;
     _services.settings.chooseSport(tour.sport);
@@ -344,7 +350,10 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     final request = ++_request;
     var tour = _backwards ? given.reversed : given;
     if (here case final here? when _enterNearby) tour = tour.enteredAt(here);
-    final plain = plainRoute(tour);
+    // The whole tour from a file stays in the library, a part of it or the
+    // other direction only when the user saves it.
+    final isWhole = identical(tour, given);
+    final plain = plainRoute(tour, id: isWhole ? given.fileId : null);
     setState(() {
       _given = given;
       _sport = given.sport;
@@ -359,6 +368,13 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       tour,
       id: plain.id,
     );
+    final library = _services.library;
+    if (route.isFromFile &&
+        route.sections.isNotEmpty &&
+        problem == null &&
+        library.routes.any((r) => r.id == route.id)) {
+      unawaited(library.saveRoute(route));
+    }
     if (!mounted || request != _request) return;
     setState(() {
       _loading = false;
@@ -461,7 +477,13 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       builder: (_) => _SavedRoutes(_services),
     );
     if (route == null || !mounted) return;
+    if (route.isFromFile) return _take(GivenTour.of(route));
+    _openRoute(route);
+  }
+
+  void _openRoute(PlannedRoute route) {
     _request++;
+    _picking = null;
     if (route.given) {
       setState(() {
         _given = GivenTour.of(route);
@@ -906,14 +928,24 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   Widget _summary(BuildContext context, PlannedRoute route) => Column(
     children: [
       StatGrid([
-        Stat(tr('Strecke', 'Distance'), formatDistance(route.distance)),
-        Stat(tr('Dauer', 'Duration'), formatRoughDuration(route.duration)),
+        Stat(
+          tr('Strecke', 'Distance'),
+          formatDistance(route.distance),
+          icon: Icons.route,
+        ),
+        Stat(
+          tr('Dauer', 'Duration'),
+          formatRoughDuration(route.duration),
+          icon: Icons.timer_outlined,
+        ),
         Stat(
           tr('Anstieg', 'Ascent'),
           // The bare line of a tour does not tell.
           route.given && route.ascent == 0 && route.sections.isEmpty
               ? '–'
               : '${route.ascent.round()} m',
+          icon: Icons.landscape,
+          color: ChartColors.elevation(context),
         ),
         // Routes saved by older versions know only these shares.
         if (route.sections.isEmpty && !route.given) ...[
@@ -927,6 +959,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           ),
         ],
       ]),
+      const SizedBox(height: 4),
       WayBar(
         route,
         colors: _colors,
@@ -1063,11 +1096,13 @@ class _SavedRoutes extends StatelessWidget {
                 leading: Icon(sportIcon(route.sport)),
                 title: Text(route.name),
                 subtitle: Text(
-                  route.given && route.sections.isEmpty
-                      ? formatDistance(route.distance)
-                      : '${formatDistance(route.distance)}, '
-                            '${(route.pathShare * 100).round()} % '
-                            '${route.sport.pathLabel}',
+                  [
+                    formatDistance(route.distance),
+                    if (!route.given || route.sections.isNotEmpty)
+                      '${(route.pathShare * 100).round()} % '
+                          '${route.sport.pathLabel}',
+                    if (route.isFromFile) tr('aus GPX-Datei', 'from GPX file'),
+                  ].join(', '),
                 ),
                 onTap: () => Navigator.pop(context, route),
                 trailing: IconButton(

@@ -27,4 +27,14 @@ class HealthHistory {
     _known[(kind, days)] = (now, values);
     return values;
   }
+
+  Future<void> _last = Future.value();
+
+  /// The last one or two weeks for a small picture. One kind after the other,
+  /// so that a page full of them does not hold up anything else.
+  Future<List<DailyValue>> trend(HealthKind kind) {
+    final values = _last.then((_) => daily(kind, kind.isAmount ? 7 : 14));
+    _last = values.then((_) {}, onError: (_) {});
+    return values;
+  }
 }

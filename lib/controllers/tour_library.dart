@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/tour_files.dart';
 import '../data/tour_store.dart';
+import '../logic/given_tour.dart';
 import '../logic/stats.dart';
 import '../logic/tour_view.dart';
 import '../models.dart';
@@ -156,20 +157,50 @@ class TourLibrary extends ChangeNotifier {
     await reload();
   }
 
-  Future<({int added, int skipped, List<BodyWeight> weights})> importFile(
+  /// Saves the tours of a file. A GPX file without times holds no tour but a
+  /// way to follow, so it goes to the other [fileRoutes].
+  Future<({int added, int skipped, int routes, List<BodyWeight> weights})>
+  importFile(
     Uint8List bytes,
-    String fileName,
-  ) async {
-    final result = await importTours(
-      _store,
-      TourFiles.decode(bytes, fileName: fileName),
-    );
+    String fileName, {
+    Sport sport = Sport.cycling,
+  }) async {
+    final List<TourData> tours;
+    try {
+      tours = TourFiles.decode(bytes, fileName: fileName);
+    } on NoTimesException {
+      await importRoute(bytes, fileName, sport: sport);
+      return (added: 0, skipped: 0, routes: 1, weights: const <BodyWeight>[]);
+    }
+    final result = await importTours(_store, tours);
     await reload();
     return (
       added: result.added,
       skipped: result.skipped,
+      routes: 0,
       weights: TourFiles.weights(bytes),
     );
+  }
+
+  /// The tours from GPX files, the newest first.
+  List<PlannedRoute> get fileRoutes => [
+    for (final r in routes)
+      if (r.isFromFile) r,
+  ];
+
+  /// Reads the way of a GPX file and keeps it, so that the user can choose it
+  /// again later. A file that is already there changes nothing. Throws a
+  /// [FormatException] with a message for the user.
+  Future<GivenTour> importRoute(
+    Uint8List bytes,
+    String fileName, {
+    Sport sport = Sport.cycling,
+  }) async {
+    final tour = TourFiles.readRoute(bytes, fileName: fileName, sport: sport);
+    if (routes.every((r) => r.id != tour.fileId)) {
+      await saveRoute(plainRoute(tour, id: tour.fileId));
+    }
+    return tour;
   }
 
   Future<({Uint8List bytes, String name})> export(

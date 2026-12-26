@@ -33,15 +33,18 @@ class _ToursScreenState extends State<ToursScreen> {
     if (files.isEmpty) return;
     var added = 0;
     var skipped = 0;
+    var routes = 0;
     final problems = <String>[];
     for (final file in files) {
       try {
         final result = await library.importFile(
           await file.readAsBytes(),
           file.name,
+          sport: services.settings.sport,
         );
         added += result.added;
         skipped += result.skipped;
+        routes += result.routes;
         if (result.weights.isNotEmpty) {
           await services.settings.addWeights(result.weights);
         }
@@ -68,6 +71,13 @@ class _ToursScreenState extends State<ToursScreen> {
               : tr('$added Touren importiert.', '$added tours imported.'),
         if (skipped > 0)
           tr('$skipped schon vorhanden.', '$skipped already there.'),
+        if (routes > 0)
+          tr(
+            '${routes == 1 ? '1 Tour' : '$routes Touren'} ohne Zeiten: zum '
+                'Nachfahren unter „Planen“, „Fertige Touren“.',
+            '${routes == 1 ? '1 tour' : '$routes tours'} without times: to '
+                'follow under “Plan”, “Find a tour”.',
+          ),
         ...problems,
       ].join(' '),
     );

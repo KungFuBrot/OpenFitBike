@@ -602,6 +602,7 @@ class PlannedRoute {
     this.vias = const [],
     this.sections = const [],
     this.given = false,
+    this.loose = false,
     this.grade = 0,
     this.facts,
   });
@@ -644,6 +645,9 @@ class PlannedRoute {
   /// A tour from elsewhere. Its line stays, also when the user leaves it.
   final bool given;
 
+  /// Only single places on the way are known, not yet the line between them.
+  final bool loose;
+
   /// The hardest part of a hike on the SAC scale, 1 to 6. 0 is unknown.
   final int grade;
 
@@ -670,9 +674,16 @@ class PlannedRoute {
     vias: vias,
     sections: sections,
     given: given,
+    loose: loose,
     grade: grade,
     facts: facts,
   );
+
+  /// Begins the id of every tour from a GPX file.
+  static const filePrefix = 'gpx-';
+
+  /// Comes from a GPX file.
+  bool get isFromFile => id.startsWith(filePrefix);
 
   bool get isRoundTrip => start.position == destination.position;
 
@@ -730,6 +741,7 @@ class PlannedRoute {
         [s.from, s.to, s.way.name, s.ground.name, s.metres],
     ],
     if (given) 'given': true,
+    if (loose) 'loose': true,
     if (grade > 0) 'grade': grade,
     if (facts != null) 'way': facts!.toJson(),
   };
@@ -780,6 +792,7 @@ class PlannedRoute {
         ),
     ],
     given: json['given'] as bool? ?? false,
+    loose: json['loose'] == true,
     grade: json['grade'] as int? ?? 0,
     facts: switch (json['way']) {
       final Map<String, dynamic> way => WayFacts.fromJson(way),

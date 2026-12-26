@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../language.dart';
 import '../services.dart';
+import 'cockpit.dart';
 import 'focus_screen.dart';
 import 'format.dart';
 import 'visible_builder.dart';
@@ -50,7 +51,7 @@ class _RunningBarState extends State<RunningBar> {
           return const SizedBox.shrink();
         }
         final theme = Theme.of(context);
-        final ink = theme.colorScheme.onPrimaryContainer;
+        final (:colors, :ink) = accentOf(theme.colorScheme);
         final left = navigation.progress?.remaining;
         final (icon, title, text) = recorder.active
             ? (
@@ -71,32 +72,45 @@ class _RunningBarState extends State<RunningBar> {
                         '${formatDistance(left)} left',
                       ),
               );
-        return Material(
-          color: theme.colorScheme.primaryContainer,
-          child: InkWell(
-            onTap: () => openFocus(context),
-            child: SizedBox(
-              height: 56,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(icon, color: ink),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: ink,
+        return Container(
+          margin: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: colors),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () => openFocus(context),
+              child: SizedBox(
+                height: 56,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Icon(icon, color: ink),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: ink,
+                          ),
                         ),
                       ),
-                    ),
-                    Text(text, style: TextStyle(color: ink)),
-                    const SizedBox(width: 8),
-                    Icon(Icons.open_in_full, size: 18, color: ink),
-                  ],
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(text, style: TextStyle(color: ink)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.open_in_full, size: 18, color: ink),
+                    ],
+                  ),
                 ),
               ),
             ),

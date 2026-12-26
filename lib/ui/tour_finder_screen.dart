@@ -4,14 +4,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
-import '../data/tour_files.dart';
 import '../language.dart';
 import '../logic/given_tour.dart';
 import '../models.dart';
 import '../services.dart';
 import '../services/routing.dart';
 import '../services/tour_finder.dart';
+import 'format.dart';
 import 'ride_screen.dart';
+import 'route_thumbnail.dart';
 import 'sport_picker.dart';
 import 'tour_info_screen.dart';
 
@@ -138,26 +139,67 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     if (tour != null && mounted) Navigator.pop(context, tour);
   }
 
-  Future<void> _openFile() async {
+  /// Keeps the chosen files. A single one opens at once.
+  Future<void> _openFiles() async {
     // Android does not know the GPX type, so all files are offered.
-    final file = (await FilePicker.pickFiles()).firstOrNull;
-    if (file == null) return;
-    GivenTour? tour;
-    String? problem;
-    try {
-      tour = TourFiles.readRoute(
-        await file.readAsBytes(),
-        fileName: file.name,
-        sport: _sport,
-      );
-    } on FormatException catch (e) {
-      problem = e.message;
-    } catch (_) {
-      problem = tr('Die Datei ist nicht lesbar.', 'The file cannot be read.');
+    final files = await FilePicker.pickFiles();
+    final tours = <GivenTour>[];
+    final problems = <String>[];
+    for (final file in files) {
+      try {
+        tours.add(
+          await _services.library.importRoute(
+            await file.readAsBytes(),
+            file.name,
+            sport: _sport,
+          ),
+        );
+      } on FormatException catch (e) {
+        problems.add('${file.name}: ${e.message}');
+      } catch (_) {
+        problems.add(
+          tr(
+            '${file.name}: Die Datei ist nicht lesbar.',
+            '${file.name}: The file cannot be read.',
+          ),
+        );
+      }
     }
-    if (!mounted) return;
-    if (tour != null) return Navigator.pop(context, tour);
-    showProblem(context, '${file.name}: $problem');
+    if (!mounted || files.isEmpty) return;
+    if (files.length == 1 && tours.length == 1) {
+      return Navigator.pop(context, tours.single);
+    }
+    showProblem(
+      context,
+      [
+        if (tours.isNotEmpty)
+          tr(
+            '${tours.length} von ${files.length} Touren sind jetzt in deiner '
+                'Liste.',
+            '${tours.length} of ${files.length} tours are in your list now.',
+          ),
+        ...problems,
+      ].join(' '),
+    );
+  }
+
+  Future<void> _delete(PlannedRoute route) async {
+    final library = _services.library;
+    final messenger = ScaffoldMessenger.of(context);
+    await library.deleteRoute(route.id);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('„${route.name}“ gelöscht.', '“${route.name}” deleted.'),
+          ),
+          action: SnackBarAction(
+            label: tr('Rückgängig', 'Undo'),
+            onPressed: () => library.saveRoute(route),
+          ),
+        ),
+      );
   }
 
   bool _fits(SignedWay way) {
@@ -183,12 +225,22 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
         title: Text(tr('GPX-Datei öffnen', 'Open a GPX file')),
         subtitle: Text(
           tr(
-            'Zum Beispiel aus Komoot oder von einer Region',
-            'For example from Komoot or from a region',
+            'Zum Beispiel aus Komoot oder von einer Region. Auch mehrere '
+                'auf einmal.',
+            'For example from Komoot or from a region. Several at once are '
+                'fine too.',
           ),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: _openFile,
+        onTap: _openFiles,
+      ),
+      ListenableBuilder(
+        listenable: _services.library,
+        builder: (context, _) => _FileRoutes(
+          _services.library.fileRoutes,
+          onChosen: (route) => Navigator.pop(context, GivenTour.of(route)),
+          onDeleted: _delete,
+        ),
       ),
       const Divider(height: 1),
       Padding(
@@ -334,4 +386,107 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     trailing: const Icon(Icons.chevron_right),
     onTap: () => _open(way),
   );
+}
+
+/// The tours from GPX files that the user opened before.
+class _FileRoutes extends StatefulWidget {
+  const _FileRoutes(
+    this.routes, {
+    required this.onChosen,
+    required this.onDeleted,
+  });
+  final List<PlannedRoute> routes;
+  final ValueChanged<PlannedRoute> onChosen;
+  final ValueChanged<PlannedRoute> onDeleted;
+
+  @override
+  State<_FileRoutes> createState() => _FileRoutesState();
+}
+
+class _FileRoutesState extends State<_FileRoutes> {
+  /// So many show at first. The signposted ways are below.
+  static const _few = 4;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final routes = widget.routes;
+    if (routes.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final faint = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            tr('Deine GPX-Touren', 'Your GPX tours'),
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+        for (final route in routes.take(_all ? routes.length : _few))
+          InkWell(
+            onTap: () => widget.onChosen(route),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+              child: Row(
+                children: [
+                  RouteThumbnail(
+                    route.points,
+                    fallback: sportIcon(route.sport),
+                    size: 52,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          route.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                        Text(
+                          [
+                            route.sport.tourLabel,
+                            formatDistance(route.distance),
+                            if (route.ascent >= 1)
+                              tr(
+                                '${route.ascent.round()} m bergauf',
+                                '${route.ascent.round()} m up',
+                              ),
+                          ].join('  ·  '),
+                          style: faint,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tr('Tour löschen', 'Delete tour'),
+                    onPressed: () => widget.onDeleted(route),
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (routes.length > _few)
+          TextButton(
+            onPressed: () => setState(() => _all = !_all),
+            child: Text(
+              _all
+                  ? tr('Weniger zeigen', 'Show fewer')
+                  : tr(
+                      'Alle ${routes.length} zeigen',
+                      'Show all ${routes.length}',
+                    ),
+            ),
+          ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
 }

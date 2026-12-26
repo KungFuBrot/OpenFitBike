@@ -94,8 +94,14 @@ class ZoneBars extends StatelessWidget {
                           ),
                         ),
                         Expanded(
-                          child: Align(
+                          child: Container(
+                            height: 14,
                             alignment: Alignment.centerLeft,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHighest
+                                  .withValues(alpha: 0.6),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
                             child: TweenAnimationBuilder<double>(
                               tween: Tween(
                                 begin: 0,
@@ -110,10 +116,13 @@ class ZoneBars extends StatelessWidget {
                               child: Container(
                                 height: 14,
                                 decoration: BoxDecoration(
-                                  color: zoneColor(zone),
-                                  borderRadius: const BorderRadius.horizontal(
-                                    right: Radius.circular(4),
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      zoneColor(zone).withValues(alpha: 0.65),
+                                      zoneColor(zone),
+                                    ],
                                   ),
+                                  borderRadius: BorderRadius.circular(7),
                                 ),
                               ),
                             ),

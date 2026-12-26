@@ -87,7 +87,37 @@ class _RingPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     canvas
       ..drawArc(box, 0, 2 * pi, false, paint..color = ground)
-      ..drawArc(box, -pi / 2, 2 * pi * part, false, paint..color = color);
+      ..save()
+      // The ring begins at the top, and so does its shade.
+      ..translate(size.width / 2, size.height / 2)
+      ..rotate(-pi / 2)
+      ..translate(-size.width / 2, -size.height / 2)
+      ..drawArc(
+        box,
+        0,
+        2 * pi * part,
+        false,
+        paint
+          ..shader = SweepGradient(
+            colors: [color.withValues(alpha: 0.5), color],
+            stops: [0, max(0.01, part)],
+          ).createShader(box),
+      )
+      // The round beginning would show the end of the shade.
+      ..drawArc(
+        Rect.fromCircle(
+          center: Offset(box.right, size.height / 2),
+          radius: width / 2,
+        ),
+        pi,
+        pi,
+        true,
+        Paint()
+          ..color = part > 0.02
+              ? Color.alphaBlend(color.withValues(alpha: 0.5), ground)
+              : ground.withValues(alpha: 0),
+      )
+      ..restore();
   }
 
   @override
@@ -139,8 +169,10 @@ class _SleepScreenState extends State<SleepScreen> {
               ),
               style: Theme.of(context).textTheme.titleSmall,
             ),
+            const SizedBox(height: 8),
             BarChart(
-              height: 120,
+              height: 150,
+              color: stageColor(context, SleepStage.deep),
               selected: selected,
               onSelected: (i) => setState(() => _back = nights.length - 1 - i),
               bars: [
@@ -163,6 +195,8 @@ class _SleepScreenState extends State<SleepScreen> {
                 'Schlafdauer der letzten 30 Tage',
                 'Sleep duration of the last 30 days',
               ),
+              icon: Icons.bedtime,
+              color: ChartColors.speed(context),
               children: [
                 Text(
                   tr(
@@ -174,6 +208,7 @@ class _SleepScreenState extends State<SleepScreen> {
                 LineChart(
                   label: tr('Schlafdauer', 'Sleep duration'),
                   color: ChartColors.speed(context),
+                  isLive: true,
                   maxGap: 4 * 86400,
                   minSpanY: 4,
                   // Recommended for adults.
@@ -433,7 +468,6 @@ class _HypnogramState extends State<Hypnogram>
               for (final s in SleepStage.values) s: stageColor(context, s),
             },
             ink: scheme.onSurfaceVariant,
-            grid: scheme.outlineVariant,
             drawn: _drawn,
           ),
         ),
@@ -447,13 +481,11 @@ class _HypnogramPainter extends CustomPainter {
     required this.night,
     required this.colors,
     required this.ink,
-    required this.grid,
     required this.drawn,
   }) : super(repaint: drawn);
   final Night night;
   final Map<SleepStage, Color> colors;
   final Color ink;
-  final Color grid;
   final Animation<double> drawn;
 
   static const _left = 48.0;
@@ -470,12 +502,15 @@ class _HypnogramPainter extends CustomPainter {
     double middle(SleepStage s) => (s.index + 0.5) * lane;
 
     for (final s in SleepStage.values) {
-      canvas.drawLine(
-        Offset(_left, middle(s)),
-        Offset(size.width, middle(s)),
-        Paint()
-          ..color = grid
-          ..strokeWidth = 1,
+      canvas.drawRRect(
+        RRect.fromLTRBR(
+          _left,
+          middle(s) - lane * 0.32,
+          size.width,
+          middle(s) + lane * 0.32,
+          const Radius.circular(8),
+        ),
+        Paint()..color = colors[s]!.withValues(alpha: 0.10),
       );
       final label = _text(s.label);
       label.paint(canvas, Offset(0, middle(s) - label.height / 2));
@@ -498,8 +533,24 @@ class _HypnogramPainter extends CustomPainter {
           Offset(x(span.start), middle(before.stage)),
           Offset(x(span.start), middle(span.stage)),
           Paint()
-            ..color = ink.withValues(alpha: 0.4)
-            ..strokeWidth = 1,
+            ..shader =
+                LinearGradient(
+                  begin: before.stage.index < span.stage.index
+                      ? Alignment.topCenter
+                      : Alignment.bottomCenter,
+                  end: before.stage.index < span.stage.index
+                      ? Alignment.bottomCenter
+                      : Alignment.topCenter,
+                  colors: [colors[before.stage]!, colors[span.stage]!],
+                ).createShader(
+                  Rect.fromLTRB(
+                    0,
+                    min(middle(before.stage), middle(span.stage)),
+                    1,
+                    max(middle(before.stage), middle(span.stage)) + 1,
+                  ),
+                )
+            ..strokeWidth = 1.5,
         );
       }
       final from = x(span.start);
@@ -511,7 +562,7 @@ class _HypnogramPainter extends CustomPainter {
             max(from + 2, x(span.end)),
             middle(span.stage) + lane * 0.32,
           ),
-          const Radius.circular(4),
+          const Radius.circular(8),
         ),
         Paint()..color = colors[span.stage]!,
       );

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../language.dart';
 import '../models.dart';
 import 'format.dart';
+import 'motion.dart';
 import 'ride_map.dart';
 
 /// What the colours on a route mean.
@@ -92,27 +93,38 @@ class WayBar extends StatelessWidget {
         const SizedBox(height: 6),
         ExcludeSemantics(
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              height: 10,
-              child: Row(
-                spacing: 2,
-                children: [
-                  for (final (_, color, part) in entries)
-                    Expanded(
-                      // At least a sliver, so that no colour is missing here.
-                      flex: (part * 1000).ceil().clamp(8, 1000),
-                      child: ColoredBox(
-                        color: color,
-                        child: const SizedBox.expand(),
+            borderRadius: BorderRadius.circular(7),
+            // Opens from the left for each new route.
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey((route.id, route.distance, colors)),
+              tween: Tween(begin: 0, end: 1),
+              duration: motion(context, 700),
+              curve: Curves.easeOutCubic,
+              builder: (_, part, bar) => Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(widthFactor: part, child: bar),
+              ),
+              child: SizedBox(
+                height: 14,
+                child: Row(
+                  spacing: 2,
+                  children: [
+                    for (final (_, color, part) in entries)
+                      Expanded(
+                        // At least a sliver, so that no colour is missing here.
+                        flex: (part * 1000).ceil().clamp(8, 1000),
+                        child: ColoredBox(
+                          color: color,
+                          child: const SizedBox.expand(),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 12,
           runSpacing: 2,

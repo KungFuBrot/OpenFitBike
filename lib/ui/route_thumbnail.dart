@@ -3,26 +3,37 @@ import 'dart:math';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
 
+import 'motion.dart';
 import 'ride_map.dart';
 
 /// The shape of a tour as a small picture.
 class RouteThumbnail extends StatelessWidget {
-  const RouteThumbnail(this.points, {super.key, required this.fallback});
+  const RouteThumbnail(
+    this.points, {
+    super.key,
+    required this.fallback,
+    this.size = 64,
+  });
   final List<LatLng> points;
 
   /// Shown for a tour without a way.
   final IconData fallback;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return RepaintBoundary(
       child: Container(
-        width: 64,
-        height: 64,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [scheme.surfaceContainerHighest, scheme.surfaceContainer],
+          ),
+          borderRadius: BorderRadius.circular(size / 4),
         ),
         child: points.length < 2
             ? Icon(fallback, color: scheme.onSurfaceVariant)
@@ -32,9 +43,35 @@ class RouteThumbnail extends StatelessWidget {
   }
 }
 
-class _ShapePainter extends CustomPainter {
-  _ShapePainter(this.points);
+/// The shape of a tour in one colour, which draws itself once.
+class RouteShape extends StatelessWidget {
+  const RouteShape(this.points, {super.key, required this.color});
   final List<LatLng> points;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => points.length < 2
+      ? const SizedBox.shrink()
+      : RepaintBoundary(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: motion(context, 1600),
+            curve: Curves.easeInOutCubic,
+            builder: (_, drawn, _) => CustomPaint(
+              size: Size.infinite,
+              painter: _ShapePainter(points, color: color, drawn: drawn),
+            ),
+          ),
+        );
+}
+
+class _ShapePainter extends CustomPainter {
+  _ShapePainter(this.points, {this.color, this.drawn = 1});
+  final List<LatLng> points;
+
+  /// Null for the colours of the map, with start and end.
+  final Color? color;
+  final double drawn;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -57,16 +94,22 @@ class _ShapePainter extends CustomPainter {
     for (var i = 1; i < points.length; i++) {
       path.lineTo(at(i).dx, at(i).dy);
     }
+    final color = this.color;
+    final paint = Paint()
+      ..color = color ?? trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = color == null ? 2.5 : 5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (drawn < 1) {
+      for (final part in path.computeMetrics()) {
+        canvas.drawPath(part.extractPath(0, part.length * drawn), paint);
+      }
+    } else {
+      canvas.drawPath(path, paint);
+    }
+    if (color != null) return;
     canvas
-      ..drawPath(
-        path,
-        Paint()
-          ..color = trackColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      )
       ..drawCircle(at(0), 3.5, Paint()..color = startColor)
       ..drawCircle(
         at(points.length - 1),
@@ -76,5 +119,8 @@ class _ShapePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ShapePainter old) => !identical(old.points, points);
+  bool shouldRepaint(_ShapePainter old) =>
+      !identical(old.points, points) ||
+      old.drawn != drawn ||
+      old.color != color;
 }

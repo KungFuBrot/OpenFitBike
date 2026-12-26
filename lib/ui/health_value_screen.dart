@@ -13,6 +13,7 @@ import 'chart.dart';
 import 'format.dart';
 import 'health_values.dart';
 import 'heart_colors.dart';
+import 'section_card.dart';
 import 'stat_grid.dart';
 import 'zone_bars.dart';
 
@@ -131,13 +132,9 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
     String text(double value) => formatHealth(kind, value);
     final weeks = compareWeeks(all, now);
     return [
-      Text(
+      _Newest(
+        kind,
         formatHealth(kind, last.value, diastolic: _second.lastOrNull?.value),
-        style: theme.textTheme.displaySmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      Text(
         isToday
             ? (kind.isAmount
                   ? tr('Heute bisher', 'Today so far')
@@ -174,7 +171,8 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
           LineChart(
             label: healthLabel(kind),
             color: healthColor(context, kind),
-            height: 180,
+            isLive: true,
+            height: 200,
             maxGap: 4 * 86400,
             minSpanY: _leastSpan(kind),
             band: switch (assessment) {
@@ -207,9 +205,21 @@ class _HealthValueScreenState extends State<HealthValueScreen> {
                 ? tr('Ø am Tag', 'Daily average')
                 : tr('Durchschnitt', 'Average'),
             text(numbers.reduce((a, b) => a + b) / whole.length),
+            icon: Icons.drag_handle,
+            color: healthColor(context, kind),
           ),
-          Stat(tr('Niedrigster', 'Lowest'), text(numbers.reduce(min))),
-          Stat(tr('Höchster', 'Highest'), text(numbers.reduce(max))),
+          Stat(
+            tr('Niedrigster', 'Lowest'),
+            text(numbers.reduce(min)),
+            icon: Icons.south,
+            color: healthColor(context, kind),
+          ),
+          Stat(
+            tr('Höchster', 'Highest'),
+            text(numbers.reduce(max)),
+            icon: Icons.north,
+            color: healthColor(context, kind),
+          ),
         ]),
         if (weeks != null && !kind.isAmount) ...[
           const SizedBox(height: 4),
@@ -249,7 +259,8 @@ class _WeekBarsState extends State<_WeekBars> {
 
   @override
   Widget build(BuildContext context) => BarChart(
-    height: 180,
+    height: 200,
+    color: healthColor(context, widget.kind),
     selected: min(
       _selected ?? widget.values.length - 1,
       widget.values.length - 1,
@@ -264,6 +275,60 @@ class _WeekBarsState extends State<_WeekBars> {
         ),
     ],
   );
+}
+
+/// The newest value, large and in its colour.
+class _Newest extends StatelessWidget {
+  const _Newest(this.kind, this.value, this.day);
+  final HealthKind kind;
+  final String value;
+  final String day;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = healthColor(context, kind);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              color.withValues(alpha: 0.24),
+              theme.colorScheme.surfaceContainerLow,
+            ),
+            theme.colorScheme.surfaceContainerLow,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        spacing: 16,
+        children: [
+          IconBadge(healthIcon(kind), color: color, size: 52),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(day),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Where the newest value lies.
@@ -418,7 +483,8 @@ class _HeartRateScreenState extends State<HeartRateScreen> {
                 label: tr('Puls', 'Heart rate'),
                 color: ChartColors.heartRate(context),
                 colorAt: (y) => heartColor(y, maximum),
-                height: 200,
+                height: 210,
+                isLive: true,
                 maxGap: 900,
                 minSpanX: 300,
                 minSpanY: 20,
@@ -436,9 +502,21 @@ class _HeartRateScreenState extends State<HeartRateScreen> {
                 Stat(
                   tr('Durchschnitt', 'Average'),
                   bpm(averageOverTime(samples) ?? values.first),
+                  icon: Icons.drag_handle,
+                  color: ChartColors.heartRate(context),
                 ),
-                Stat(tr('Niedrigster', 'Lowest'), bpm(values.reduce(min))),
-                Stat(tr('Höchster', 'Highest'), bpm(values.reduce(max))),
+                Stat(
+                  tr('Niedrigster', 'Lowest'),
+                  bpm(values.reduce(min)),
+                  icon: Icons.south,
+                  color: ChartColors.heartRate(context),
+                ),
+                Stat(
+                  tr('Höchster', 'Highest'),
+                  bpm(values.reduce(max)),
+                  icon: Icons.north,
+                  color: ChartColors.heartRate(context),
+                ),
               ]),
               const SizedBox(height: 16),
               ZoneBars(secondsPerHeartRate(samples)),

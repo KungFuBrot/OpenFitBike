@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../logic/analysis.dart';
 
 /// Used while the maximum heart rate is unknown.
-const _usualMaximum = 185;
+const usualMaximum = 185;
 
 /// From calm blue to red, over parts of the maximum heart rate. Number and zone
 /// always stand next to it, so nobody has to tell the colours apart.
@@ -16,7 +16,7 @@ const _stops = [
 ];
 
 Color heartColor(double bpm, int? maximum) {
-  final part = bpm / (maximum ?? _usualMaximum);
+  final part = bpm / (maximum ?? usualMaximum);
   if (part <= _stops.first.$1) return _stops.first.$2;
   for (var i = 1; i < _stops.length; i++) {
     final (end, color) = _stops[i];

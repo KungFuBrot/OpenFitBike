@@ -411,14 +411,16 @@ abstract final class TourFiles {
           'metadata',
         ).map((m) => _child(m, 'name')).nonNulls.firstOrNull ??
         '';
+    final title = name.isNotEmpty
+        ? name
+        : fileName.isNotEmpty
+        ? _nameFrom(fileName)
+        : tr('Tour aus GPX-Datei', 'Tour from a GPX file');
     // Recorded tracks have a point for every second, which only costs time.
     final keep = simplifiedIndexes(points, 2);
     return GivenTour(
-      name: name.isNotEmpty
-          ? name
-          : fileName.isNotEmpty
-          ? _nameFrom(fileName)
-          : tr('Tour aus GPX-Datei', 'Tour from a GPX file'),
+      name: title,
+      fileId: _fileId(title, points),
       sport: RegExp('hik|walk|foot').hasMatch(hints)
           ? Sport.hiking
           : RegExp('cycl|bik|ride').hasMatch(hints)
@@ -428,6 +430,24 @@ abstract final class TourFiles {
       elevations: [for (final i in keep) elevations[i]],
       loose: length / (points.length - 1) > 400,
     );
+  }
+
+  /// The same for the same way with the same name.
+  static String _fileId(String name, List<LatLng> points) {
+    // Two sums, each small enough for the exact numbers of a browser.
+    var (a, b) = (7, 11);
+    void add(int value) {
+      a = (a * 31 + value) % 0x1FFFFFFF;
+      b = (b * 37 + value) % 0x1FFFFFFF;
+    }
+
+    name.codeUnits.forEach(add);
+    for (final p in points) {
+      add((p.latitude * 1e5).round());
+      add((p.longitude * 1e5).round());
+    }
+    return '${PlannedRoute.filePrefix}'
+        '${a.toRadixString(16)}-${b.toRadixString(16)}';
   }
 
   static List<TourData> _fromGpx(String text, String fileName) {
@@ -497,7 +517,7 @@ abstract final class TourFiles {
       result.add(TourData(summarize(tour, track, health), track, health));
     }
     if (result.isEmpty && untimed) {
-      throw FormatException(
+      throw NoTimesException(
         tr(
           'Die GPX-Datei enthält keine Zeitstempel. '
               'Öffne sie unter „Planen“ als fertige Tour.',
@@ -508,6 +528,11 @@ abstract final class TourFiles {
     }
     return result;
   }
+}
+
+/// A GPX file with a way to follow instead of a tour that somebody did.
+class NoTimesException extends FormatException {
+  const NoTimesException(super.message);
 }
 
 /// Saves imported tours and skips those that are already there.

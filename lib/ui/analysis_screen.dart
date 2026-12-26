@@ -5,6 +5,7 @@ import '../logic/analysis.dart';
 import '../models.dart';
 import '../services.dart';
 import 'bar_chart.dart';
+import 'chart.dart';
 import 'format.dart';
 import 'motion.dart';
 import 'section_card.dart';
@@ -15,13 +16,14 @@ import 'visible_builder.dart';
 import 'zone_bars.dart';
 
 enum _Metric {
-  distance('Strecke', 'Distance'),
-  time('Zeit in Bewegung', 'Time moving'),
-  ascent('Anstieg', 'Ascent');
+  distance('Strecke', 'Distance', Icons.bar_chart),
+  time('Zeit in Bewegung', 'Time moving', Icons.timer_outlined),
+  ascent('Anstieg', 'Ascent', Icons.landscape);
 
-  const _Metric(this._german, this._english);
+  const _Metric(this._german, this._english, this.icon);
   final String _german;
   final String _english;
+  final IconData icon;
   String get label => tr(_german, _english);
 
   double of(Totals t) => switch (this) {
@@ -72,8 +74,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     ),
   );
 
-  static Stat _kilometres(String label, double metres) =>
-      Stat(label, formatKilometres(metres), amount: (metres, formatKilometres));
+  static Stat _kilometres(String label, double metres, IconData icon) => Stat(
+    label,
+    formatKilometres(metres),
+    amount: (metres, formatKilometres),
+    icon: icon,
+  );
 
   List<Widget> _tours(BuildContext context) {
     final theme = Theme.of(context);
@@ -117,18 +123,36 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       const SizedBox(height: 12),
       SectionCard(
         title: tr('Kilometer', 'Kilometres'),
+        icon: Icons.route,
         children: [
           StatGrid([
-            _kilometres(tr('Heute', 'Today'), sums.today),
-            _kilometres(tr('Diese Woche', 'This week'), sums.week),
-            _kilometres(tr('Dieser Monat', 'This month'), sums.month),
-            _kilometres(tr('Dieses Jahr', 'This year'), sums.year),
-            _kilometres(tr('Insgesamt', 'Altogether'), sums.all),
+            _kilometres(tr('Heute', 'Today'), sums.today, Icons.today),
+            _kilometres(
+              tr('Diese Woche', 'This week'),
+              sums.week,
+              Icons.calendar_view_week,
+            ),
+            _kilometres(
+              tr('Dieser Monat', 'This month'),
+              sums.month,
+              Icons.calendar_month,
+            ),
+            _kilometres(
+              tr('Dieses Jahr', 'This year'),
+              sums.year,
+              Icons.event_repeat,
+            ),
+            _kilometres(
+              tr('Insgesamt', 'Altogether'),
+              sums.all,
+              Icons.all_inclusive,
+            ),
           ]),
         ],
       ),
       SectionCard(
         title: _metric.label,
+        icon: _metric.icon,
         action: MenuAnchor(
           menuChildren: [
             for (final m in _Metric.values)
@@ -199,25 +223,40 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   )
                 else ...[
                   StatGrid([
-                    Stat(tr('Touren', 'Tours'), '${now.tours.length}'),
+                    Stat(
+                      tr('Touren', 'Tours'),
+                      '${now.tours.length}',
+                      icon: Icons.flag,
+                    ),
                     Stat(
                       tr('Strecke', 'Distance'),
                       formatDistance(now.distance),
+                      icon: Icons.route,
                     ),
                     Stat(
                       tr('In Bewegung', 'Moving'),
                       formatRoughDuration(now.moving),
+                      icon: Icons.timer_outlined,
                     ),
                     Stat(
                       tr('Anstieg', 'Ascent'),
                       '${formatNumber(now.ascent.roundToDouble())} m',
+                      icon: Icons.landscape,
+                      color: ChartColors.elevation(context),
                     ),
                     if (energy != null)
-                      Stat(tr('Energie', 'Energy'), formatEnergy(energy)),
+                      Stat(
+                        tr('Energie', 'Energy'),
+                        formatEnergy(energy),
+                        icon: Icons.local_fire_department,
+                        color: ChartColors.power(context),
+                      ),
                     if (heart != null)
                       Stat(
                         tr('Ø Puls', 'Avg. heart rate'),
                         '${heart.round()} bpm',
+                        icon: Icons.favorite,
+                        color: ChartColors.heartRate(context),
                       ),
                   ]),
                   const SizedBox(height: 16),
@@ -232,10 +271,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       if (bikes.length > 1)
         SectionCard(
           title: tr('Kilometer pro Fahrrad', 'Kilometres per bike'),
+          icon: Icons.pedal_bike,
           children: [
             StatGrid([
               for (final (bike, metres) in bikes)
-                _kilometres(bike.label, metres),
+                _kilometres(bike.label, metres, Icons.pedal_bike),
             ]),
           ],
         ),

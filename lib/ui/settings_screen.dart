@@ -429,6 +429,7 @@ class _WeightState extends State<_Weight> {
           LineChart(
             label: tr('Gewicht', 'Weight'),
             color: ChartColors.weight(context),
+            isLive: true,
             maxGap: double.infinity,
             points: [
               for (final w in entries)

@@ -8,17 +8,25 @@ Duration motion(BuildContext context, int milliseconds) =>
 
 /// A number that counts to its value.
 class CountUp extends StatelessWidget {
-  const CountUp(this.value, {super.key, required this.format, this.style});
+  const CountUp(
+    this.value, {
+    super.key,
+    required this.format,
+    this.style,
+    this.milliseconds = 700,
+  });
   final double value;
   final String Function(double) format;
   final TextStyle? style;
+  final int milliseconds;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin: 0, end: value),
-    duration: motion(context, 700),
+    duration: motion(context, milliseconds),
     curve: Curves.easeOutCubic,
-    builder: (_, v, _) => Text(format(v), style: style),
+    builder: (_, v, _) =>
+        Text(format(v), style: style, maxLines: 1, softWrap: false),
   );
 }
 
@@ -49,8 +57,8 @@ class Entrance extends StatelessWidget {
   }
 }
 
-/// A heart that beats at [beatsPerMinute]. Rests without a live value, and
-/// while its page is hidden.
+/// A heart that beats at [beatsPerMinute] and sends out a ring with every beat.
+/// Rests without a live value, and while its page is hidden.
 class BeatingHeart extends StatefulWidget {
   const BeatingHeart({
     super.key,
@@ -113,9 +121,32 @@ class _BeatingHeartState extends State<BeatingHeart>
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: ScaleTransition(
-      scale: _scale.animate(_beat),
-      child: Icon(Icons.favorite, size: widget.size, color: widget.color),
+    child: CustomPaint(
+      painter: _BeatPainter(_beat, widget.color),
+      child: ScaleTransition(
+        scale: _scale.animate(_beat),
+        child: Icon(Icons.favorite, size: widget.size, color: widget.color),
+      ),
     ),
   );
+}
+
+class _BeatPainter extends CustomPainter {
+  _BeatPainter(this.beat, this.color) : super(repaint: beat);
+  final Animation<double> beat;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = beat.value;
+    if (t == 0 || t == 1) return;
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      size.width * (0.4 + 0.45 * Curves.easeOut.transform(t)),
+      Paint()..color = color.withValues(alpha: 0.28 * (1 - t)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BeatPainter old) => old.color != color;
 }

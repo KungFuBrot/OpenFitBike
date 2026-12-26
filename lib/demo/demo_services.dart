@@ -8,6 +8,7 @@ import '../data/memory_store.dart';
 import '../data/tour_store.dart';
 import '../language.dart';
 import '../logic/geo.dart';
+import '../logic/given_tour.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import '../services/health_source.dart';
@@ -417,5 +418,16 @@ Future<TourStore> demoStore() async {
     );
     await store.insert(TourData(summarize(tour, track, health), track, health));
   }
+  await store.saveRoute(
+    plainRoute(
+      GivenTour(
+        name: tr('Tiergarten-Runde (Demo)', 'Tiergarten loop (demo)'),
+        sport: Sport.cycling,
+        points: demoLoop,
+        elevations: [36, 38, 44, 52, 57, 55, 46, 40, 37, 36],
+      ),
+      id: '${PlannedRoute.filePrefix}demo',
+    ),
+  );
   return store;
 }

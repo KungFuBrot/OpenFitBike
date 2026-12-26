@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../language.dart';
+
+/// A file from another app. [bytes] is null when it cannot be read.
+typedef SharedFile = ({String name, Uint8List? bytes});
 
 /// What the app asks of Android itself.
 abstract class PhoneSystem {
@@ -19,6 +24,10 @@ abstract class PhoneSystem {
 
   /// Opens the settings of Health Connect. False when there are none.
   Future<bool> openHealthConnect();
+
+  /// Calls [onFiles] with the GPX files that other apps share with this one,
+  /// also with those that started it.
+  void receiveFiles(void Function(List<SharedFile> files) onFiles);
 }
 
 class AndroidSystem implements PhoneSystem {
@@ -53,6 +62,26 @@ class AndroidSystem implements PhoneSystem {
   @override
   Future<bool> openHealthConnect() async =>
       await _system.invokeMethod<bool>('openHealthConnect') ?? false;
+
+  @override
+  void receiveFiles(void Function(List<SharedFile> files) onFiles) {
+    Future<void> take() async {
+      final files = await _system.invokeListMethod<Map<Object?, Object?>>(
+        'takeFiles',
+      );
+      if (files == null || files.isEmpty) return;
+      onFiles([
+        for (final f in files)
+          (name: f['name'] as String? ?? '', bytes: f['bytes'] as Uint8List?),
+      ]);
+    }
+
+    _system.setMethodCallHandler((call) async {
+      if (call.method == 'filesArrived') await take();
+    });
+    // Those that came while the app was starting.
+    unawaited(take());
+  }
 }
 
 /// For the browser demo and tests.
@@ -68,4 +97,6 @@ class NoSystem implements PhoneSystem {
   Future<void> askBatteryUnrestricted() async {}
   @override
   Future<bool> openHealthConnect() async => false;
+  @override
+  void receiveFiles(void Function(List<SharedFile> files) onFiles) {}
 }

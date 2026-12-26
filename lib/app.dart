@@ -6,6 +6,7 @@ import 'config.dart';
 import 'controllers/user_settings.dart';
 import 'language.dart';
 import 'services.dart';
+import 'services/phone_system.dart';
 import 'ui/analysis_screen.dart';
 import 'ui/live_screen.dart';
 import 'ui/plan_screen.dart';
@@ -142,7 +143,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _onAgain() {
     if (_services.again.value == null) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    setState(() => _tab = 2);
+    setState(() => _tab = _planning);
+  }
+
+  static const _planning = 2;
+
+  /// GPX files from another app. A single tour opens for planning, several go
+  /// to the list there.
+  Future<void> _onFiles(List<SharedFile> files) async {
+    final (:tours, :problems) = await _services.library.importRoutes([
+      for (final f in files)
+        (f.name, () async => f.bytes ?? (throw StateError('unreadable'))),
+    ], sport: _services.settings.sport);
+    if (!mounted) return;
+    if (tours.length == 1) {
+      _services.again.value = tours.single;
+    } else if (tours.isNotEmpty) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _tab = _planning);
+    }
+    final message = [
+      if (tours.length > 1)
+        tr(
+          '${tours.length} Touren gespeichert. Du findest sie unter „Fertige '
+              'Touren“.',
+          '${tours.length} tours saved. You can find them under “Find a tour”.',
+        ),
+      ...problems,
+    ];
+    if (message.isNotEmpty) showProblem(context, message.join(' '));
   }
 
   bool _awake = false;
@@ -167,6 +196,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     unawaited(_services.sensor.restore());
     final recovered = await _services.library.recover();
     await _services.library.reload();
+    // Not before, or the library would not know which tours it has already.
+    _services.phone.receiveFiles(_onFiles);
     if (recovered > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

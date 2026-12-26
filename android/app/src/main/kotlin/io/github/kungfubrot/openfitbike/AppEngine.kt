@@ -30,6 +30,12 @@ object AppEngine {
     var keepAlive = false
         private set
 
+    /** Speaks with the Dart code, null while the engine does not run. */
+    private var system: MethodChannel? = null
+
+    /** Files from other apps that the Dart code has not taken yet. */
+    private val files = mutableListOf<Map<String, Any?>>()
+
     fun start(context: Context) {
         if (FlutterEngineCache.getInstance().contains(ID)) return
         val app = context.applicationContext
@@ -37,8 +43,8 @@ object AppEngine {
         val messenger = engine.dartExecutor.binaryMessenger
         val steps = StepCounter(app)
         EventChannel(messenger, "openfitbike/steps").setStreamHandler(steps)
-        MethodChannel(messenger, "openfitbike/system").setMethodCallHandler { call, result ->
-            answer(app, steps, call, result)
+        system = MethodChannel(messenger, "openfitbike/system").apply {
+            setMethodCallHandler { call, result -> answer(app, steps, call, result) }
         }
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ID, engine)
@@ -47,7 +53,14 @@ object AppEngine {
     fun end() {
         val engine = FlutterEngineCache.getInstance().get(ID) ?: return
         FlutterEngineCache.getInstance().remove(ID)
+        system = null
         engine.destroy()
+    }
+
+    /** Keeps [received] until the Dart code takes it, which may only just be starting. */
+    fun receive(received: List<Map<String, Any?>>) {
+        files += received
+        system?.invokeMethod("filesArrived", null)
     }
 
     private fun answer(app: Context, steps: StepCounter, call: MethodCall, result: MethodChannel.Result) {
@@ -89,6 +102,10 @@ object AppEngine {
                     ),
                 ),
             )
+            "takeFiles" -> {
+                result.success(files.toList())
+                files.clear()
+            }
             "appName" -> result.success(appName(app, call.arguments as String))
             else -> result.notImplemented()
         }

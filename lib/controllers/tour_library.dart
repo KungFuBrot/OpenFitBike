@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/tour_files.dart';
 import '../data/tour_store.dart';
+import '../language.dart';
 import '../logic/given_tour.dart';
 import '../logic/stats.dart';
 import '../logic/tour_view.dart';
@@ -201,6 +202,29 @@ class TourLibrary extends ChangeNotifier {
       await saveRoute(plainRoute(tour, id: tour.fileId));
     }
     return tour;
+  }
+
+  /// [importRoute] for several files, each with its name and a way to read it.
+  /// Says in words for the user what is wrong with the ones left out.
+  Future<({List<GivenTour> tours, List<String> problems})> importRoutes(
+    Iterable<(String, Future<Uint8List> Function())> files, {
+    required Sport sport,
+  }) async {
+    final tours = <GivenTour>[];
+    final problems = <String>[];
+    for (final (name, read) in files) {
+      String problem;
+      try {
+        tours.add(await importRoute(await read(), name, sport: sport));
+        continue;
+      } on FormatException catch (e) {
+        problem = e.message;
+      } catch (_) {
+        problem = tr('Die Datei ist nicht lesbar.', 'The file cannot be read.');
+      }
+      problems.add(name.isEmpty ? problem : '$name: $problem');
+    }
+    return (tours: tours, problems: problems);
   }
 
   Future<({Uint8List bytes, String name})> export(

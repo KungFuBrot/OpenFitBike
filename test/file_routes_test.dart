@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,6 +15,7 @@ import 'package:openfitbike/data/sqlite_store.dart';
 import 'package:openfitbike/logic/given_tour.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services.dart';
+import 'package:openfitbike/services/phone_system.dart';
 import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/services/tour_finder.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,6 +39,14 @@ Uint8List gpx(
       '${tag == 'trk' ? '<trkseg>$points</trkseg>' : points}</$tag></gpx>',
     ),
   );
+}
+
+/// Hands over files like Android does.
+class SharingPhone extends NoSystem {
+  late void Function(List<SharedFile> files) share;
+  @override
+  void receiveFiles(void Function(List<SharedFile> files) onFiles) =>
+      share = onFiles;
 }
 
 void main() {
@@ -93,7 +102,49 @@ void main() {
     await store.close();
   });
 
-  testWidgets('a GPX tour can be chosen again and deleted', (tester) async {
+  test('shared files come from Android once it says so', () async {
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const system = MethodChannel('openfitbike/system');
+    var waiting = <Map<String, Object?>>[
+      {'name': 'a.gpx', 'bytes': gpx('Seerunde')},
+    ];
+    messenger.setMockMethodCallHandler(system, (call) async {
+      expect(call.method, 'takeFiles');
+      final files = waiting;
+      waiting = [];
+      return files;
+    });
+    final received = <List<SharedFile>>[];
+    AndroidSystem().receiveFiles(received.add);
+    await pumpEventQueue();
+    // Those that started the app.
+    expect(received.single.single.name, 'a.gpx');
+    expect(received.single.single.bytes, gpx('Seerunde'));
+
+    Future<void> arrive() => messenger.handlePlatformMessage(
+      system.name,
+      system.codec.encodeMethodCall(const MethodCall('filesArrived')),
+      (_) {},
+    );
+    waiting = [
+      {'name': '', 'bytes': null},
+      {'name': 'b.gpx', 'bytes': gpx('Bergweg')},
+    ];
+    await arrive();
+    expect(received, hasLength(2));
+    expect(received.last.first, (name: '', bytes: null));
+    expect(received.last.last.name, 'b.gpx');
+    // Nothing new is no reason to do anything.
+    await arrive();
+    expect(received, hasLength(2));
+    messenger.setMockMethodCallHandler(system, null);
+  });
+
+  late AppServices services;
+  late SharingPhone phone;
+
+  Future<void> prepare(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final cache = Directory.systemTemp.createTempSync('openfitbike');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -103,11 +154,12 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
-    final services = AppServices(
+    services = AppServices(
       store: MemoryStore(),
       health: FakeHealth(),
       sensor: FakeSensor(),
       location: FakeLocation(),
+      phone: phone = SharingPhone(),
       routing: RoutingService(
         client: MockClient((_) async => http.Response('busy', 400)),
         retryPause: Duration.zero,
@@ -119,6 +171,61 @@ void main() {
       ),
     );
     services.settings.map = MapKind.classic;
+  }
+
+  testWidgets('files from another app', (tester) async {
+    await prepare(tester);
+    await tester.pumpWidget(OpenHikeAndBikeApp(services: services));
+    await tester.pumpAndSettle();
+    // The user is somewhere else in the app.
+    await tester.tap(find.text('Touren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Live'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Einstellungen und Körperdaten').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Darstellung'), findsOneWidget);
+
+    // One tour opens for planning.
+    phone.share([(name: 'a.gpx', bytes: gpx('Seerunde'))]);
+    await tester.pumpAndSettle();
+    expect(find.text('Darstellung'), findsNothing);
+    expect(find.text('Seerunde'), findsOneWidget);
+    expect(find.text('Navigation starten').hitTestable(), findsOneWidget);
+    expect(services.library.fileRoutes, hasLength(1));
+
+    // The same one again changes nothing in the list.
+    await tester.tap(find.text('Live'));
+    await tester.pumpAndSettle();
+    phone.share([(name: 'a.gpx', bytes: gpx('Seerunde'))]);
+    await tester.pumpAndSettle();
+    expect(find.text('Navigation starten').hitTestable(), findsOneWidget);
+    expect(services.library.fileRoutes, hasLength(1));
+
+    // Several go to the list, and the user hears about the broken one.
+    phone.share([
+      (name: 'b.gpx', bytes: gpx('Bergweg', places: [0, 700])),
+      (name: 'c.gpx', bytes: gpx('Talweg', places: [0, 800])),
+      (name: 'd.gpx', bytes: null),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 Touren gespeichert.'), findsOneWidget);
+    expect(find.textContaining('d.gpx: Die Datei ist nicht'), findsOneWidget);
+    expect(services.library.fileRoutes, hasLength(3));
+
+    // What is no GPX file is only refused.
+    phone.share([
+      (name: 'x.bin', bytes: Uint8List.fromList(const [0, 200])),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('x.bin: Die Datei ist keine'), findsOneWidget);
+    expect(services.library.fileRoutes, hasLength(3));
+    expect(tester.takeException(), isNull);
+    services.live.pause();
+  });
+
+  testWidgets('a GPX tour can be chosen again and deleted', (tester) async {
+    await prepare(tester);
     for (var i = 1; i <= 5; i++) {
       await services.library.importRoute(gpx('Tour $i'), 'a.gpx');
     }

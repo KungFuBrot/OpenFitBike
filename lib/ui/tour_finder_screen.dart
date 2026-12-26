@@ -143,29 +143,11 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
   Future<void> _openFiles() async {
     // Android does not know the GPX type, so all files are offered.
     final files = await FilePicker.pickFiles();
-    final tours = <GivenTour>[];
-    final problems = <String>[];
-    for (final file in files) {
-      try {
-        tours.add(
-          await _services.library.importRoute(
-            await file.readAsBytes(),
-            file.name,
-            sport: _sport,
-          ),
-        );
-      } on FormatException catch (e) {
-        problems.add('${file.name}: ${e.message}');
-      } catch (_) {
-        problems.add(
-          tr(
-            '${file.name}: Die Datei ist nicht lesbar.',
-            '${file.name}: The file cannot be read.',
-          ),
-        );
-      }
-    }
-    if (!mounted || files.isEmpty) return;
+    if (files.isEmpty) return;
+    final (:tours, :problems) = await _services.library.importRoutes([
+      for (final file in files) (file.name, file.readAsBytes),
+    ], sport: _sport);
+    if (!mounted) return;
     if (files.length == 1 && tours.length == 1) {
       return Navigator.pop(context, tours.single);
     }
